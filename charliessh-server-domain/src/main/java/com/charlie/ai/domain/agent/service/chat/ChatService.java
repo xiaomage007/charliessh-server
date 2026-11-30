@@ -10,7 +10,7 @@ import com.charlie.ai.domain.agent.service.armory.matter.tools.SshExecuteAdkTool
 import com.charlie.ai.types.enums.ResponseCode;
 import com.charlie.ai.types.exception.AppException;
 import com.google.adk.events.Event;
-import com.google.adk.runner.InMemoryRunner;
+import com.google.adk.runner.Runner;
 import com.google.adk.sessions.Session;
 import com.google.genai.types.Content;
 import com.google.genai.types.Part;
@@ -61,7 +61,7 @@ public class ChatService implements IChatService {
         }
 
         String appName = aiAgentRegisterVO.getAppName();
-        InMemoryRunner runner = aiAgentRegisterVO.getRunner();
+        Runner runner = aiAgentRegisterVO.getRunner();
         String sessionKey = buildSessionKey(agentId, userId);
         return userSessions.computeIfAbsent(sessionKey, key -> {
             Session session = runner.sessionService().createSession(appName, userId)
@@ -95,7 +95,7 @@ public class ChatService implements IChatService {
         if (null == aiAgentRegisterVO) {
             throw new AppException(ResponseCode.E0001.getCode());
         }
-        InMemoryRunner runner = aiAgentRegisterVO.getRunner();
+        Runner runner = aiAgentRegisterVO.getRunner();
 
         Content userMsg = Content.fromParts(Part.fromText(message));
         Flowable<Event> events = runner.runAsync(userId, sessionId, userMsg);
@@ -113,7 +113,7 @@ public class ChatService implements IChatService {
         if (null == aiAgentRegisterVO) {
             throw new AppException(ResponseCode.E0001.getCode());
         }
-        InMemoryRunner runner = aiAgentRegisterVO.getRunner();
+        Runner runner = aiAgentRegisterVO.getRunner();
 
         Content userMsg = Content.fromParts(Part.fromText(message));
 
@@ -132,7 +132,7 @@ public class ChatService implements IChatService {
         if (null == aiAgentRegisterVO) {
             throw new AppException(ResponseCode.E0001.getCode());
         }
-        InMemoryRunner runner = aiAgentRegisterVO.getRunner();
+        Runner runner = aiAgentRegisterVO.getRunner();
 
         Content userMsg = Content.fromParts(Part.fromText(message));
 
@@ -190,7 +190,7 @@ public class ChatService implements IChatService {
         Content content = Content.builder().role("user").parts(parts).build();
 
         // 获取运行体
-        InMemoryRunner runner = aiAgentRegisterVO.getRunner();
+        Runner runner = aiAgentRegisterVO.getRunner();
 
         Flowable<Event> events = runner.runAsync(chatCommandEntity.getUserId(), chatCommandEntity.getSessionId(), content);
 

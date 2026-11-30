@@ -43,8 +43,7 @@ public class DynamicPromptBuilder {
         appendMilestones(sb, ctx);
 
         String result = sb.toString();
-        log.debug("动态 Prompt 构建完成，长度: {} (基础: {}, 动态: {})",
-                result.length(), baseInstruction.length(),
+        log.debug("动态 Prompt 构建完成，长度: {} (基础: {}, 动态: {})", result.length(), baseInstruction.length(),
                 result.length() - baseInstruction.length());
         return result;
     }
@@ -66,63 +65,75 @@ public class DynamicPromptBuilder {
         StringBuilder sb = new StringBuilder();
         boolean hasContent = false;
 
-        if (!isEmpty(ctx.getServerInfo()) || !isEmpty(ctx.getOsInfo())
-                || !isEmpty(ctx.getCurrentUser()) || !isEmpty(ctx.getCurrentDirectory())) {
+        if (!isEmpty(ctx.getServerInfo()) || !isEmpty(ctx.getOsInfo()) || !isEmpty(ctx.getCurrentUser()) || !isEmpty(
+                ctx.getCurrentDirectory())) {
             sb.append("[系统环境]\n");
-            if (!isEmpty(ctx.getServerInfo()))
-                sb.append("服务器: ")
-                  .append(ctx.getServerInfo())
-                  .append("\n");
+            if (!isEmpty(ctx.getServerInfo())) sb.append("服务器: ")
+                    .append(ctx.getServerInfo())
+                    .append("\n");
             if (!isEmpty(ctx.getOsInfo())) sb.append("系统: ")
-                                             .append(ctx.getOsInfo())
-                                             .append("\n");
-            if (!isEmpty(ctx.getCurrentUser()))
-                sb.append("用户: ")
-                  .append(ctx.getCurrentUser())
-                  .append("\n");
-            if (!isEmpty(ctx.getCurrentDirectory()))
-                sb.append("目录: ")
-                  .append(ctx.getCurrentDirectory())
-                  .append("\n");
+                    .append(ctx.getOsInfo())
+                    .append("\n");
+            if (!isEmpty(ctx.getCurrentUser())) sb.append("用户: ")
+                    .append(ctx.getCurrentUser())
+                    .append("\n");
+            if (!isEmpty(ctx.getCurrentDirectory())) sb.append("目录: ")
+                    .append(ctx.getCurrentDirectory())
+                    .append("\n");
             hasContent = true;
         }
 
         if (ctx.getRecentCommands() != null && !ctx.getRecentCommands()
-                                                   .isEmpty()) {
+                .isEmpty()) {
             sb.append("\n[最近执行的命令]\n");
             for (String cmd : ctx.getRecentCommands()) {
                 sb.append("- ")
-                  .append(cmd)
-                  .append("\n");
+                        .append(cmd)
+                        .append("\n");
             }
             hasContent = true;
         }
 
         if (ctx.getMilestoneVOS() != null && !ctx.getMilestoneVOS()
-                                                 .isEmpty()) {
+                .isEmpty()) {
             sb.append("\n[关键事件]\n");
             for (MilestoneVO m : ctx.getMilestoneVOS()) {
                 sb.append("- [")
-                  .append(m.getType()
-                           .name())
-                  .append("] ")
-                  .append(m.getContent())
-                  .append("\n");
+                        .append(m.getType()
+                                .name())
+                        .append("] ")
+                        .append(m.getContent())
+                        .append("\n");
             }
-            hasContent = true;
-        }
-
-        if (!isEmpty(ctx.getToolResultSummary())) {
-            sb.append("\n[工具执行摘要]\n")
-              .append(ctx.getToolResultSummary())
-              .append("\n");
             hasContent = true;
         }
 
         if (!isEmpty(ctx.getTaskDescription())) {
             sb.append("\n[当前任务]\n")
-              .append(ctx.getTaskDescription())
-              .append("\n");
+                    .append(ctx.getTaskDescription())
+                    .append("\n");
+            hasContent = true;
+        }
+
+        if (!isEmpty(ctx.getToolResultSummary())) {
+            sb.append("\n[工具执行摘要]\n")
+                    .append(ctx.getToolResultSummary())
+                    .append("\n");
+            hasContent = true;
+        }
+
+        if (!isEmpty(ctx.getLongTermMemorySummary())) {
+            sb.append("\n[长期记忆]\n")
+                    .append(ctx.getLongTermMemorySummary())
+                    .append("\n");
+            hasContent = true;
+        }
+
+        if (!isEmpty(ctx.getIntentLabel())) {
+            log.info("意图识别:{}", ctx.getIntentLabel());
+            sb.append("\n[用户意图]\n")
+                    .append(ctx.getIntentLabel())
+                    .append("\n");
             hasContent = true;
         }
 
@@ -142,27 +153,23 @@ public class DynamicPromptBuilder {
      * @param ctx 动态上下文
      */
     private void appendEnvironmentInfo(StringBuilder sb, PromptContextVO ctx) {
-        if (isEmpty(ctx.getServerInfo()) && isEmpty(ctx.getOsInfo())
-                && isEmpty(ctx.getCurrentUser()) && isEmpty(ctx.getCurrentDirectory())) {
+        if (isEmpty(ctx.getServerInfo()) && isEmpty(ctx.getOsInfo()) && isEmpty(ctx.getCurrentUser()) && isEmpty(
+                ctx.getCurrentDirectory())) {
             return;
         }
         sb.append("\n\n## 当前环境信息\n");
-        if (!isEmpty(ctx.getServerInfo()))
-            sb.append("- 服务器: ")
-              .append(ctx.getServerInfo())
-              .append("\n");
-        if (!isEmpty(ctx.getOsInfo()))
-            sb.append("- 操作系统: ")
-              .append(ctx.getOsInfo())
-              .append("\n");
-        if (!isEmpty(ctx.getCurrentUser()))
-            sb.append("- 当前用户: ")
-              .append(ctx.getCurrentUser())
-              .append("\n");
-        if (!isEmpty(ctx.getCurrentDirectory()))
-            sb.append("- 工作目录: ")
-              .append(ctx.getCurrentDirectory())
-              .append("\n");
+        if (!isEmpty(ctx.getServerInfo())) sb.append("- 服务器: ")
+                .append(ctx.getServerInfo())
+                .append("\n");
+        if (!isEmpty(ctx.getOsInfo())) sb.append("- 操作系统: ")
+                .append(ctx.getOsInfo())
+                .append("\n");
+        if (!isEmpty(ctx.getCurrentUser())) sb.append("- 当前用户: ")
+                .append(ctx.getCurrentUser())
+                .append("\n");
+        if (!isEmpty(ctx.getCurrentDirectory())) sb.append("- 工作目录: ")
+                .append(ctx.getCurrentDirectory())
+                .append("\n");
     }
 
     /**
@@ -175,12 +182,12 @@ public class DynamicPromptBuilder {
      */
     private void appendRecentCommands(StringBuilder sb, PromptContextVO ctx) {
         if (ctx.getRecentCommands() == null || ctx.getRecentCommands()
-                                                  .isEmpty()) return;
+                .isEmpty()) return;
         sb.append("\n## 最近操作记录\n");
         for (String cmd : ctx.getRecentCommands()) {
             sb.append("- ")
-              .append(cmd)
-              .append("\n");
+                    .append(cmd)
+                    .append("\n");
         }
     }
 
@@ -193,15 +200,15 @@ public class DynamicPromptBuilder {
      */
     private void appendMilestones(StringBuilder sb, PromptContextVO ctx) {
         if (ctx.getMilestoneVOS() == null || ctx.getMilestoneVOS()
-                                                .isEmpty()) return;
+                .isEmpty()) return;
         sb.append("\n## 关键事件\n");
         for (MilestoneVO m : ctx.getMilestoneVOS()) {
             sb.append("- [")
-              .append(m.getType()
-                       .name())
-              .append("] ")
-              .append(m.getContent())
-              .append("\n");
+                    .append(m.getType()
+                            .name())
+                    .append("] ")
+                    .append(m.getContent())
+                    .append("\n");
         }
     }
 
@@ -213,7 +220,7 @@ public class DynamicPromptBuilder {
      */
     private boolean isEmpty(String s) {
         return s == null || s.trim()
-                             .isEmpty();
+                .isEmpty();
     }
 
 }

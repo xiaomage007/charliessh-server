@@ -57,4 +57,9 @@ public class PromptContextVO {
      */
     private String intentLabel;
 
+    /**
+     * 长期记忆摘要（跨会话、结构化召回）
+     */
+    private String longTermMemorySummary;
+
 }
