@@ -10,6 +10,7 @@ import com.charlie.ai.domain.agent.model.valobj.intent.IntentResultVO;
 import com.charlie.ai.domain.agent.model.valobj.intent.IntentTypeEnumVO;
 import com.charlie.ai.domain.agent.service.IChatContextService;
 import com.charlie.ai.domain.agent.service.IIntentService;
+import com.charlie.ai.domain.agent.service.ILongTermMemoryService;
 import com.charlie.ai.domain.agent.service.IPromptService;
 import com.charlie.ai.domain.agent.service.armory.factory.DefaultArmoryFactory;
 import com.charlie.ai.domain.agent.service.armory.matter.tools.SshExecuteAdkTool;
@@ -67,6 +68,9 @@ public class AiCallNode extends AbstractAIAgentReActSupport {
 
     @Resource
     private IIntentService intentService;
+
+    @Resource
+    private ILongTermMemoryService longTermMemoryService;
 
     /**
      * tool name 映射：stateDelta key -> tool name
