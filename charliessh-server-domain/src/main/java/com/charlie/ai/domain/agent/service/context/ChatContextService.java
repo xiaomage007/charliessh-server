@@ -81,39 +81,37 @@ public class ChatContextService implements IChatContextService {
 
     @Override
     @SuppressWarnings("unchecked")
-    public PromptContextVO buildPromptContext(String sessionId, String userId,
-            String terminalSessionId, List<Map<String, Object>> messageHistory) {
+    public PromptContextVO buildPromptContext(String sessionId, String userId, String terminalSessionId,
+            List<Map<String, Object>> messageHistory) {
 
         Map<String, Object> finalCtx = new HashMap<>();
 
         for (IContextProvider provider : providers) {
             if (!provider.enabled()) continue;
-            Map<String, Object> ctx = provider.provide(sessionId, userId, terminalSessionId,
-                    messageHistory);
+            Map<String, Object> ctx = provider.provide(sessionId, userId, terminalSessionId, messageHistory);
             if (ctx != null) {
                 finalCtx.putAll(ctx);
             }
         }
 
         return PromptContextVO.builder()
-                              .osInfo((String) finalCtx.get("osInfo"))
-                              .currentUser((String) finalCtx.get("currentUser"))
-                              .currentDirectory((String) finalCtx.get("currentDirectory"))
-                              .serverInfo((String) finalCtx.get("serverInfo"))
-                              .milestoneVOS((List<MilestoneVO>) finalCtx.get("milestoneVOS"))
-                              .toolResultSummary((String) finalCtx.get("toolResultSummary"))
-                              .taskDescription((String) finalCtx.get("taskDescription"))
-                              .build();
+                .osInfo((String) finalCtx.get("osInfo"))
+                .currentUser((String) finalCtx.get("currentUser"))
+                .currentDirectory((String) finalCtx.get("currentDirectory"))
+                .serverInfo((String) finalCtx.get("serverInfo"))
+                .milestoneVOS((List<MilestoneVO>) finalCtx.get("milestoneVOS"))
+                .toolResultSummary((String) finalCtx.get("toolResultSummary"))
+                .longTermMemorySummary((String) finalCtx.get("longTermMemorySummary"))
+                .taskDescription((String) finalCtx.get("taskDescription"))
+                .build();
 
     }
 
     @Override
-    public List<Map<String, Object>> trimHistory(List<Map<String, Object>> history,
-            int tokenBudget) {
+    public List<Map<String, Object>> trimHistory(List<Map<String, Object>> history, int tokenBudget) {
         if (history == null || history.isEmpty()) return Collections.emptyList();
 
-        return hybridReducer.reduce(history, tokenBudget > 0 ? tokenBudget :
-                DEFAULT_MAX_CONTEXT_TOKENS);
+        return hybridReducer.reduce(history, tokenBudget > 0 ? tokenBudget : DEFAULT_MAX_CONTEXT_TOKENS);
     }
 
     @Override
