@@ -10,10 +10,10 @@ import com.charlie.ai.infrastructure.dao.ISshConnectionDAO;
 import com.charlie.ai.infrastructure.dao.po.SshConnectionConfigPO;
 import com.charlie.ai.infrastructure.dao.po.SshConnectionPO;
 import com.charlie.ai.infrastructure.security.PasswordEncryptor;
-import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Repository;
 
+import javax.annotation.Resource;
 import java.util.List;
 import java.util.stream.Collectors;
 

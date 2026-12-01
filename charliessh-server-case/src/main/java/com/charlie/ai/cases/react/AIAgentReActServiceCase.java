@@ -5,12 +5,12 @@ import com.charlie.ai.api.dto.ReActResultDTO;
 import com.charlie.ai.cases.IAIAgentReActServiceCase;
 import com.charlie.ai.cases.react.factory.DefaultReActFactory;
 import com.charlie.ai.cases.react.node.RootNode;
-import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyEmitter;
 
+import javax.annotation.Resource;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -34,16 +34,16 @@ public class AIAgentReActServiceCase implements IAIAgentReActServiceCase {
 
     @Override
     public String chat(ChatRequestDTO requestDTO) {
-        log.info("ReAct 普通对话开始 - agentId:{} userId:{}", requestDTO.getAgentId(),
-                 requestDTO.getUserId());
+        log.info("ReAct 普通对话开始 - agentId:{} userId:{}", requestDTO.getAgentId(), requestDTO.getUserId());
 
         try {
             // 普通对话使用同步 emitter（内部收集，不走 SSE）
             DefaultReActFactory.DynamicContext dynamicContext = DefaultReActFactory.DynamicContext.builder()
-                    .emitter(new ResponseBodyEmitter(60 * 1000L)).build();
+                    .emitter(new ResponseBodyEmitter(60 * 1000L))
+                    .build();
 
             ReActResultDTO result = rootNode.apply(requestDTO, dynamicContext);
-            return result.getContent();
+            return result.getFinalResponse();
 
         } catch (Exception e) {
             log.error("ReAct 普通对话异常", e);
@@ -58,12 +58,13 @@ public class AIAgentReActServiceCase implements IAIAgentReActServiceCase {
 
         try {
             log.info("ReAct 流式对话开始 - agentId:{} userId:{} sessionId:{} terminalSessionId:{}",
-                     requestDTO.getAgentId(), requestDTO.getUserId(),
-                     requestDTO.getSessionId(), requestDTO.getTerminalSessionId());
+                    requestDTO.getAgentId(), requestDTO.getUserId(), requestDTO.getSessionId(),
+                    requestDTO.getTerminalSessionId());
 
             // 2. 初始化动态上下文
             DefaultReActFactory.DynamicContext dynamicContext = DefaultReActFactory.DynamicContext.builder()
-                    .emitter(emitter).build();
+                    .emitter(emitter)
+                    .build();
 
             // 3. 异步执行节点链路（避免阻塞 HTTP 线程）
             Thread streamThread = getThread(requestDTO, dynamicContext, emitter);
@@ -78,15 +79,13 @@ public class AIAgentReActServiceCase implements IAIAgentReActServiceCase {
     }
 
     @NotNull
-    private Thread getThread(ChatRequestDTO requestDTO,
-                             DefaultReActFactory.DynamicContext dynamicContext,
-                             ResponseBodyEmitter emitter) {
+    private Thread getThread(ChatRequestDTO requestDTO, DefaultReActFactory.DynamicContext dynamicContext,
+            ResponseBodyEmitter emitter) {
         Thread streamThread = new Thread(() -> {
             try {
                 ReActResultDTO result = rootNode.apply(requestDTO, dynamicContext);
-                log.info("ReAct 流式对话完成 - 步数:{}, 工具调用:{}, stopReason:{}",
-                         result.getTotalSteps(), result.getTotalToolCalls(),
-                         result.getStopReason());
+                log.info("ReAct 流式对话完成 - 步数:{}, 工具调用:{}, stopReason:{}", result.getTotalSteps(),
+                        result.getTotalToolCalls(), result.getStopReason());
             } catch (Exception e) {
                 log.error("ReAct 流式对话异常", e);
                 try {

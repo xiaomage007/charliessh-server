@@ -2,10 +2,10 @@ package com.charlie.ai.domain.agent.service.promote.dynamic;
 
 import com.charlie.ai.domain.agent.adapter.repository.IChatHistoryRepository;
 import com.charlie.ai.domain.agent.model.valobj.prompt.MilestoneVO;
-import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import javax.annotation.Resource;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;

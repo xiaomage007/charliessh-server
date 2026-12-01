@@ -1,16 +1,14 @@
 package com.charlie.ai.domain.agent.service.promote;
 
-import com.charlie.ai.domain.agent.model.valobj.prompt.MilestoneVO;
 import com.charlie.ai.domain.agent.model.valobj.prompt.PromptContextVO;
 import com.charlie.ai.domain.agent.service.IChatContextService;
 import com.charlie.ai.domain.agent.service.IPromptService;
 import com.charlie.ai.domain.agent.service.promote.dynamic.DynamicPromptBuilder;
 import com.charlie.ai.domain.agent.service.promote.dynamic.MilestoneTracker;
-import com.charlie.ai.domain.ssh.service.ISshTerminalService;
-import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import javax.annotation.Resource;
 import java.util.List;
 import java.util.Map;
 

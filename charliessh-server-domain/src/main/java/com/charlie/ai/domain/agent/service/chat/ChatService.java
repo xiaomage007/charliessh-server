@@ -34,7 +34,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @Service
 public class ChatService implements IChatService {
 
-    @jakarta.annotation.Resource
+    @Resource
     private DefaultArmoryFactory defaultArmoryFactory;
 
     @Resource
