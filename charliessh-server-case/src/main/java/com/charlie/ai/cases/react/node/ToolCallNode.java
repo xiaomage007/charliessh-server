@@ -9,11 +9,11 @@ import com.charlie.ai.domain.agent.service.IChatContextService;
 import com.charlie.ai.domain.agent.service.IPromptService;
 import com.charlie.ai.domain.agent.service.armory.matter.tools.SshExecuteAdkTool;
 import com.fasterxml.jackson.databind.JsonNode;
-import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyEmitter;
 
+import javax.annotation.Resource;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,10 +36,10 @@ import java.util.Map;
 public class ToolCallNode extends AbstractAIAgentReActSupport {
 
 
-    @jakarta.annotation.Resource
+    @Resource
     private SshExecuteAdkTool sshExecuteAdkTool;
 
-    @jakarta.annotation.Resource
+    @Resource
     private IPromptService promptService;
 
     @Resource

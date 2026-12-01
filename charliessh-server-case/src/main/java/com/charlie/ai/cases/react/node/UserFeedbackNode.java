@@ -7,10 +7,10 @@ import com.charlie.ai.cases.react.AbstractAIAgentReActSupport;
 import com.charlie.ai.cases.react.factory.DefaultReActFactory;
 import com.charlie.ai.domain.agent.service.IChatContextService;
 import com.charlie.ai.domain.agent.service.IPromptService;
-import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
-import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyEmitter;
+
+import javax.annotation.Resource;
 
 /**
  * ReAct 用户反馈/结束节点

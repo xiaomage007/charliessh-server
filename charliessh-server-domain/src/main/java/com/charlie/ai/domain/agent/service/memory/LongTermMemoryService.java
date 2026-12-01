@@ -5,11 +5,11 @@ import com.charlie.ai.domain.agent.adapter.repository.ILongTermMemoryRepository;
 import com.charlie.ai.domain.agent.model.entity.ChatMessageEntity;
 import com.charlie.ai.domain.agent.model.entity.LongTermMemoryEntity;
 import com.charlie.ai.domain.agent.service.ILongTermMemoryService;
-import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 
+import javax.annotation.Resource;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.*;

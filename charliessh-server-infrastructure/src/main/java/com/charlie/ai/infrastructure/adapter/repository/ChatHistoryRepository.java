@@ -10,9 +10,9 @@ import com.charlie.ai.infrastructure.dao.IChatSessionDao;
 import com.charlie.ai.infrastructure.dao.po.ChatMessagePO;
 import com.charlie.ai.infrastructure.dao.po.ChatMilestonePO;
 import com.charlie.ai.infrastructure.dao.po.ChatSessionPO;
-import jakarta.annotation.Resource;
 import org.springframework.stereotype.Repository;
 
+import javax.annotation.Resource;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.Collections;

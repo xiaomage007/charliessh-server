@@ -7,10 +7,10 @@ import com.charlie.ai.cases.react.AbstractAIAgentReActSupport;
 import com.charlie.ai.cases.react.factory.DefaultReActFactory;
 import com.charlie.ai.domain.agent.model.entity.ChatMessageEntity;
 import com.charlie.ai.domain.agent.service.ILongTermMemoryService;
-import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import javax.annotation.Resource;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
