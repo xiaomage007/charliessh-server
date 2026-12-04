@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
  * 翻译成模型可读的结构化文本，提供两种构建方式：
  * <ul>
  *   <li>{@link #build} —— 追加到 system instruction 末尾</li>
- *   <li>{@link #buildMessagePrefix} —— 构建为用户消息前缀（当前使用）</li>
+ *   <li>{@link #buildMessageSuffix} —— 构建为用户消息前缀（当前使用）</li>
  * </ul>
  * @Author: Charlie
  * @Date: 2026/11/15 15:22
@@ -39,8 +39,12 @@ public class DynamicPromptBuilder {
         sb.append(baseInstruction);
 
         appendEnvironmentInfo(sb, ctx);
+        appendTaskDescription(sb, ctx);
         appendRecentCommands(sb, ctx);
         appendMilestones(sb, ctx);
+        appendToolResultSummary(sb, ctx);
+        appendLongTermMemorySummary(sb, ctx);
+        appendIntentLabel(sb, ctx);
 
         String result = sb.toString();
         log.debug("动态 Prompt 构建完成，长度: {} (基础: {}, 动态: {})", result.length(), baseInstruction.length(),
@@ -49,17 +53,39 @@ public class DynamicPromptBuilder {
     }
 
     /**
-     * 将动态上下文构建为用户消息前缀（注入到用户消息前面）。
+     * 将动态上下文构建为用户消息后缀（注入到用户消息后面，缓存友好）。
      * <p>
      * 适用于无法直接修改 system instruction 的场景——ADK Runner 的 system instruction
-     * 在 Agent 装配阶段就固定了，运行期改不了，因此把动态上下文拼在用户消息前面。
+     * 在 Agent 装配阶段就固定了，运行期改不了，因此把动态上下文拼在用户消息后面（保证前缀稳定，利于 Prompt Cache）。
      * <p>
      * 三类上下文"有才拼、没有不拼"：第一轮对话无历史时返回空串，不塞空标题浪费 token。
+     * <p>
+     * 案例 1：有环境信息和里程碑
+     * <pre>
+     *   ctx = PromptContextVO {
+     *     serverInfo="192.168.1.100",
+     *     osInfo="Linux 5.15.0",
+     *     currentUser="root",
+     *     currentDirectory="/var/log/nginx",
+     *     milestoneVOS=[{type=ERROR, content="permission denied"}],
+     *     intentLabel="DIAGNOSE"
+     *   }
      *
-     * @param ctx 动态上下文，为 null 时返回空串
-     *            化消息前缀文本，无内容时返回空串
+     *   返回：
+     *   "[系统环境]\n服务器: 192.168.1.100\n系统: Linux 5.15.0\n用户: root\n目录: /var/log/nginx\n\n[关键事件]\n- [ERROR] permission denied\n\n[用户意图]\nDIAGNOSE\n"
+     * </pre>
+     * <p>
+     * 案例 2：无动态信息（返回空串）
+     * <pre>
+     *   ctx = PromptContextVO {}  // 所有字段为空
+     *
+     *   返回：""  // 不返回空标题，避免浪费 token
+     * </pre>
+     * <p>
+     * 缓存友好设计：动态上下文放在用户消息末尾，保证 system instruction + 历史消息 +
+     * 用户原始消息 这个前缀序列逐字节稳定，使 LLM Prompt Cache 能命中前面的稳定部分。
      */
-    public String buildMessagePrefix(PromptContextVO ctx) {
+    public String buildMessageSuffix(PromptContextVO ctx) {
         if (ctx == null) return "";
 
         StringBuilder sb = new StringBuilder();
@@ -139,9 +165,9 @@ public class DynamicPromptBuilder {
 
         if (!hasContent) return "";
 
-        String prefix = sb.toString();
-        log.debug("构建消息前缀，长度: {}", prefix.length());
-        return prefix;
+        String suffix = sb.toString();
+        log.debug("构建消息后缀，长度: {}", suffix.length());
+        return suffix;
     }
 
     /**
@@ -171,6 +197,19 @@ public class DynamicPromptBuilder {
                 .append(ctx.getCurrentDirectory())
                 .append("\n");
     }
+
+    /**
+     * 追加当前任务描述段落（增强：优先从 TaskStateVO 获取，比从消息历史推断更准确）
+     */
+    private void appendTaskDescription(StringBuilder sb, PromptContextVO ctx) {
+        if (isEmpty(ctx.getTaskDescription())) {
+            return;
+        }
+        sb.append("\n\n## 当前任务\n");
+        sb.append(ctx.getTaskDescription())
+                .append("\n");
+    }
+
 
     /**
      * 将最近执行的命令列表以 Markdown 列表格式追加到 StringBuilder 中。
@@ -210,6 +249,46 @@ public class DynamicPromptBuilder {
                     .append(m.getContent())
                     .append("\n");
         }
+    }
+
+    /**
+     * 追加工具执行摘要段落
+     */
+    private void appendToolResultSummary(StringBuilder sb, PromptContextVO ctx) {
+        if (isEmpty(ctx.getToolResultSummary())) {
+            return;
+        }
+        sb.append("\n\n## 工具执行摘要\n");
+        sb.append(ctx.getToolResultSummary())
+                .append("\n");
+    }
+
+
+    /**
+     * 追加长期记忆段落。
+     * <p>
+     * 将 LongTermMemoryProvider 召回的长期记忆摘要渲染为 [长期记忆] 段落，
+     * 拼到用户消息后面，让主模型感知用户偏好、环境信息、软件版本、排查经验等。
+     */
+    private void appendLongTermMemorySummary(StringBuilder sb, PromptContextVO ctx) {
+        if (isEmpty(ctx.getLongTermMemorySummary())) {
+            return;
+        }
+        sb.append("\n\n## 长期记忆\n");
+        sb.append(ctx.getLongTermMemorySummary())
+                .append("\n");
+    }
+
+    /**
+     * 追加用户意图标签段落
+     */
+    private void appendIntentLabel(StringBuilder sb, PromptContextVO ctx) {
+        if (isEmpty(ctx.getIntentLabel())) {
+            return;
+        }
+        sb.append("\n\n## 用户意图\n");
+        sb.append(ctx.getIntentLabel())
+                .append("\n");
     }
 
     /**
