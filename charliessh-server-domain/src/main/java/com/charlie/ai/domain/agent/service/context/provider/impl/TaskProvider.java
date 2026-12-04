@@ -36,7 +36,7 @@ import java.util.Map;
  *        Map{ taskDescription: "帮我排查 nginx 502" }
  *                     |
  *                     v
- *   DynamicPromptBuilder 渲染为消息前缀的 [当前任务] 段落
+ *   DynamicPromptBuilder 渲染为消息后缀的 [当前任务] 段落
  *   --> 每轮对话都提醒模型"你最初的任务是什么"
  * </pre>
  * 设计说明：取"首条"而非"最近"——首条用户消息代表会话的初始目标；
@@ -75,8 +75,8 @@ public class TaskProvider implements IContextProvider {
             return result;
         }
 
-        // 降级：从消息历史中找第一条 user 消息，并清洗可能带的前缀污染。
-        // 这里我们先对可能带前缀的 user message 做一次简单清洗。
+        // 降级：从消息历史中找第一条 user 消息，并清洗可能带的后缀污染。
+        // 这里我们先对可能带后缀的 user message 做一次简单清洗。
         if (messageHistory != null) {
             messageHistory.stream()
                     .filter(m -> "user".equals(m.get("role")))
