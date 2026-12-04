@@ -10,6 +10,7 @@ import com.charlie.ai.domain.agent.service.armory.matter.mcp.client.ToolMcpCreat
 import com.charlie.ai.domain.agent.service.armory.matter.mcp.client.factory.DefaultMcpClientFactory;
 import com.charlie.ai.domain.agent.service.armory.matter.skills.ToolSkillsCreateService;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.openai.OpenAiChatModel;
 import org.springframework.ai.openai.OpenAiChatOptions;
@@ -40,7 +41,8 @@ public class ChatModelNode extends AbstractArmorySupport {
     private ToolSkillsCreateService toolSkillsCreateService;
 
     @Override
-    protected AiAgentRegisterVO doApply(ArmoryCommandEntity requestParameter, DefaultArmoryFactory.DynamicContext dynamicContext) throws Exception {
+    protected AiAgentRegisterVO doApply(ArmoryCommandEntity requestParameter,
+            DefaultArmoryFactory.DynamicContext dynamicContext) throws Exception {
         log.info("Ai Agent 装配操作 - ChatModelNode");
 
         // 获取上下文对象
@@ -48,7 +50,8 @@ public class ChatModelNode extends AbstractArmorySupport {
 
         // 获取配置对象
         AiAgentConfigTableVO aiAgentConfigTableVO = requestParameter.getAiAgentConfigTableVO();
-        AiAgentConfigTableVO.Module.ChatModel chatModelConfig = aiAgentConfigTableVO.getModule().getChatModel();
+        AiAgentConfigTableVO.Module.ChatModel chatModelConfig = aiAgentConfigTableVO.getModule()
+                .getChatModel();
         List<AiAgentConfigTableVO.Module.ChatModel.ToolMcp> toolMcpList = chatModelConfig.getToolMcpList();
         List<AiAgentConfigTableVO.Module.ChatModel.ToolSkills> toolSkillsList = chatModelConfig.getToolSkillsList();
 
@@ -72,12 +75,22 @@ public class ChatModelNode extends AbstractArmorySupport {
         }
 
         // 构建对话模型
+        OpenAiChatOptions.Builder optionsBuilder = OpenAiChatOptions.builder()
+                .model(chatModelConfig.getModel())
+                .toolCallbacks(toolCallbackList)
+                // 开启流式 usage 统计：OpenAI 协议要求 stream_options.include_usage=true，
+                // 末块才返回完整 usage（含 prompt_tokens_details.cached_tokens 缓存命中）。
+                .streamUsage(true);
+
+        // 推理强度（仅推理模型生效，非推理模型忽略）
+        String reasoningEffort = chatModelConfig.getReasoningEffort();
+        if (StringUtils.isNotBlank(reasoningEffort)) {
+            optionsBuilder.reasoningEffort(reasoningEffort);
+        }
+
         ChatModel chatModel = OpenAiChatModel.builder()
                 .openAiApi(openAiApi)
-                .defaultOptions(OpenAiChatOptions.builder()
-                        .model(chatModelConfig.getModel())
-                        .toolCallbacks(toolCallbackList)
-                        .build())
+                .defaultOptions(optionsBuilder.build())
                 .build();
 
         dynamicContext.setChatModel(chatModel);
@@ -86,7 +99,9 @@ public class ChatModelNode extends AbstractArmorySupport {
     }
 
     @Override
-    public StrategyHandler<ArmoryCommandEntity, DefaultArmoryFactory.DynamicContext, AiAgentRegisterVO> get(ArmoryCommandEntity armoryCommandEntity, DefaultArmoryFactory.DynamicContext dynamicContext) throws Exception {
+    public StrategyHandler<ArmoryCommandEntity, DefaultArmoryFactory.DynamicContext, AiAgentRegisterVO> get(
+            ArmoryCommandEntity armoryCommandEntity,
+            DefaultArmoryFactory.DynamicContext dynamicContext) throws Exception {
         return agentNode;
     }
 
