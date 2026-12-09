@@ -15,10 +15,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import javax.xml.catalog.Catalog;
-import java.util.List;
-import java.util.Optional;
-import java.util.UUID;
+import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -51,8 +51,45 @@ public class SubAgentDispatchService {
      */
     private static final long MAX_BACKOFF_SECONDS = 30;
 
+    /**
+     * 并发派发一批任务（无依赖编排的简单批量场景）。
+     * 每个任务提交到线程池执行，全部完成后汇总：tasks（含状态/结果）与 allSucceeded。
+     */
+    public Map<String, Object> dispatch(AgentExecutionContext context, List<DynamicTask> tasks) {
+        Map<String, Object> response = new LinkedHashMap<>();
+        Semaphore concurrency = new Semaphore(Math.max(1, tasks.size()));
 
+        List<CompletableFuture<Void>> futures = tasks.stream()
+                .map(task -> CompletableFuture.runAsync(() -> {
+                    try {
+                        concurrency.acquire();
+                        execute(context, task);
+                    } catch (Exception e) {
+                        task.setStatus(TaskStatus.FAILED);
+                        task.setError(e.getMessage());
+                    } finally {
+                        concurrency.release();
+                    }
+                }, executor))
+                .toList();
 
+        CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new))
+                .join();
+        response.put("tasks", tasks);
+        response.put("allSucceeded", tasks.stream()
+                .allMatch(task -> task.getStatus() == TaskStatus.COMPLETED));
+        return response;
+    }
+
+    /**
+     * 执行单个任务并原地更新任务状态（含失败重试）：
+     * <ol>
+     *   <li>置为 RUNNING，从 AgentCatalog 查找子 Agent（先按父 Agent 精确匹配，再全局兜底），找不到直接置 FAILED（确定性错误，不重试）</li>
+     *   <li>按 maxRetries（默认 0）循环尝试：每次以独立会话运行子 Agent，按任务超时时间（默认 120 秒）阻塞等待</li>
+     *   <li>成功则回写 result 并置 COMPLETED；执行期异常按 2^n 秒指数退避（上限 30 秒）后重试，重试耗尽置 FAILED</li>
+     *   <li>回写 attempts（实际尝试次数），finally 中清理 ThreadLocal，避免线程池复用导致的会话串扰</li>
+     * </ol>
+     */
     public void execute(AgentExecutionContext context, DynamicTask task) {
         task.setStatus(TaskStatus.RUNNING);
         String invocationId = UUID.randomUUID()
