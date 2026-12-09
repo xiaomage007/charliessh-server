@@ -1,11 +1,25 @@
 package com.charlie.ai.domain.agent.service.armory.matter.tools;
 
+import com.charlie.ai.domain.agent.model.valobj.dynamic.AgentExecutionContext;
+import com.charlie.ai.domain.agent.model.valobj.dynamic.DynamicTask;
+import com.charlie.ai.domain.agent.model.valobj.dynamic.TaskStatus;
+import com.charlie.ai.domain.agent.service.armory.catalog.AgentCatalog;
 import com.charlie.ai.domain.agent.service.armory.matter.session.factory.CustomRunnerFactory;
+import com.google.adk.agents.BaseAgent;
+import com.google.adk.agents.RunConfig;
+import com.google.adk.events.Event;
+import com.google.adk.runner.Runner;
+import com.google.genai.types.Content;
+import com.google.genai.types.Part;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import javax.xml.catalog.Catalog;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 子 Agent 派发服务 - 动态编排体系中实际执行单个任务的 Spring 服务。
@@ -22,12 +36,12 @@ import java.util.concurrent.Executor;
 @Component
 public class SubAgentDispatchService {
 
-    private final Catalog catalog;
+    private final AgentCatalog agentCatalog;
     private final CustomRunnerFactory runnerFactory;
     private final Executor executor;
 
-    public SubAgentDispatchService(Catalog catalog, CustomRunnerFactory runnerFactory, Executor executor) {
-        this.catalog = catalog;
+    public SubAgentDispatchService(AgentCatalog agentCatalog, CustomRunnerFactory runnerFactory, Executor executor) {
+        this.agentCatalog = agentCatalog;
         this.runnerFactory = runnerFactory;
         this.executor = executor;
     }
@@ -38,5 +52,89 @@ public class SubAgentDispatchService {
     private static final long MAX_BACKOFF_SECONDS = 30;
 
 
+
+    public void execute(AgentExecutionContext context, DynamicTask task) {
+        task.setStatus(TaskStatus.RUNNING);
+        String invocationId = UUID.randomUUID()
+                .toString();
+        BaseAgent agent = agentCatalog.find(context.getAgentId(), task.getAgentName())
+                .or(() -> agentCatalog.findByName(task.getAgentName()))
+                .orElse(null);
+        if (agent == null) {
+            task.setStatus(TaskStatus.FAILED);
+            task.setError("agent not found: " + task.getAgentName());
+            return;
+        }
+
+        // 最大尝试次数 = 首次执行 + 重试次数；maxRetries 做下限保护，避免 LLM 传负数
+        int maxAttempts = 1 + Math.max(0, task.getMaxRetries() != null ? task.getMaxRetries() : 0);
+        try {
+            if (context.getTerminalSessionId() != null) {
+                SshExecuteAdkTool.setCurrentTerminalSession(context.getTerminalSessionId());
+            }
+            for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+                try {
+                    task.setAttempts(attempt);
+                    Runner runner = runnerFactory.create(agent, agent.name(), List.of());
+                    Content content = Content.fromParts(Part.fromText(task.getRequest()));
+                    RunConfig runConfig = RunConfig.builder()
+                            .autoCreateSession(true)
+                            .build();
+                    List<Event> events = runner.runAsync("subagent-user", "subagent-" + invocationId + "-" + attempt,
+                                    content, runConfig)
+                            .timeout(Optional.ofNullable(task.getTimeoutSeconds())
+                                    .orElse(120), TimeUnit.SECONDS)
+                            .toList()
+                            .blockingGet();
+
+                    task.setRequest(toResult(events));
+                    task.setStatus(TaskStatus.COMPLETED);
+                    return;
+                } catch (Exception e) {
+                    if (attempt < maxAttempts) {
+                        long backoff = Math.min(MAX_BACKOFF_SECONDS, 1L << Math.min(attempt, 5));
+                        log.warn("子Agent执行失败，{}秒后重试 | agent={} | task={} | attempt={}/{} | error={}", backoff,
+                                task.getAgentName(), task.getTaskId(), attempt, maxAttempts, e.getMessage());
+                        sleepQuietly(backoff);
+                    } else {
+                        task.setStatus(TaskStatus.FAILED);
+                        task.setError("attempts=" + attempt + " | " + e.getMessage());
+                        log.error("子Agent执行失败（重试耗尽） | agent={} | task={} | attempts={}", task.getAgentName(),
+                                task.getTaskId(), attempt, e);
+                    }
+                }
+
+            }
+        } finally {
+            SshExecuteAdkTool.clearCurrentTerminalSession();
+        }
+
+    }
+
+    /**
+     * 退避等待：被中断时恢复中断标记并直接返回（任务让位给外层超时/取消语义）
+     */
+    private void sleepQuietly(long seconds) {
+        try {
+            Thread.sleep(seconds * 1000);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread()
+                    .interrupt();
+        }
+    }
+
+    /**
+     * 拼接事件中全部文本片段作为任务执行结果（取空时返回空串）
+     */
+    private String toResult(List<Event> events) {
+        return events.isEmpty() ? "" : events.get(events.size() - 1)
+                .content()
+                .flatMap(Content::parts)
+                .flatMap(parts -> parts.stream()
+                        .map(part -> part.text()
+                                .orElse(""))
+                        .reduce((left, right) -> left + right))
+                .orElse("");
+    }
 
 }
