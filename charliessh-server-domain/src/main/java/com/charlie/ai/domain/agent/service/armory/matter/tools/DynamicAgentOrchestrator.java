@@ -7,8 +7,11 @@ import com.charlie.ai.domain.agent.model.valobj.dynamic.TaskStatus;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Semaphore;
 
@@ -93,9 +96,56 @@ public class DynamicAgentOrchestrator {
                     });
 
             // 就绪任务：PENDING 且所有依赖任务均已 COMPLETED
+            List<DynamicTask> readyTasks = tasks.values()
+                    .stream()
+                    .filter(task -> task.getStatus() == TaskStatus.PENDING)
+                    .filter(task -> task.getDependsOn()
+                            .stream()
+                            .map(tasks::get)
+                            .anyMatch(parent -> parent != null && parent.getStatus() == TaskStatus.COMPLETED))
+                    .toList();
+            // 无就绪任务：剩余 PENDING 任务依赖关系无法满足（校验器已排除环，此处兜底），提前退出
+            if (readyTasks.isEmpty()) {
+                break;
+            }
 
+            // 并发执行本轮就绪任务：信号量限流，异常任务置 FAILED 不中断整体
+            List<CompletableFuture<Void>> futures = readyTasks.stream()
+                    .map(task -> CompletableFuture.runAsync(() -> {
+                        try {
+                            concurrency.acquire();
+                            dispatchService.execute(context, task);
+                        } catch (Exception exception) {
+                            task.setStatus(TaskStatus.FAILED);
+                            task.setError(exception.getMessage());
+                        } finally {
+                            concurrency.release();
+                        }
+                    }, executor))
+                    .toList();
 
+            CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new))
+                    .join();
         }
+
+        // 汇总返回：计划、各任务最终状态（含成功/失败/跳过数）、是否全部成功
+        Map<String, Object> response = new HashMap<>();
+
+        response.put("plan", plan);
+        response.put("tasks", new ArrayList<>(tasks.values()));
+        response.put("allSucceeded", tasks.values()
+                .stream()
+                .allMatch(task -> task.getStatus() == TaskStatus.COMPLETED));
+        response.put("failedCount", tasks.values()
+                .stream()
+                .filter(task -> task.getStatus() == TaskStatus.FAILED)
+                .count());
+        response.put("skippedCount", tasks.values()
+                .stream()
+                .filter(task -> task.getStatus() == TaskStatus.SKIPPED)
+                .count());
+
+        return response;
     }
 
 }
