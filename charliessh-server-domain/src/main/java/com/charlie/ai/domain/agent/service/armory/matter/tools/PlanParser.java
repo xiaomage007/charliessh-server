@@ -1,10 +1,15 @@
 package com.charlie.ai.domain.agent.service.armory.matter.tools;
 
+import com.charlie.ai.domain.agent.model.valobj.dynamic.DynamicTask;
 import com.charlie.ai.domain.agent.model.valobj.dynamic.DynamicTaskPlan;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 /**
  * 任务计划解析器 - 把规划器输出的文本解析为 {@link DynamicTaskPlan}。
@@ -30,7 +35,38 @@ public class PlanParser {
      * @throws IllegalArgumentException JSON 缺失、格式错误、tasks 为空、Agent 不在白名单或 request 为空
      */
     public DynamicTaskPlan parse(String content, List<String> allowedAgents) {
+        try {
+            Map<String, Object> root = objectMapper.readValue(extractJson(content), new TypeReference<>() {
+            });
 
+            Object tasksObject = root.get("tasks");
+            List<Map<String, Object>> rawTasks = objectMapper.convertValue(tasksObject, new TypeReference<>() {
+            });
+            List<DynamicTask> tasks = rawTasks.stream()
+                    .map(item -> objectMapper.convertValue(item, DynamicTask.class))
+                    .peek(task -> {
+                        if (task.getTaskId() == null || task.getTaskId()
+                                .isBlank()) {
+                            task.setTaskId("task-" + UUID.randomUUID());
+                        }
+                        if (!allowedAgents.contains(task.getAgentName())) {
+                            throw new IllegalArgumentException("agent not allowed: " + task.getAgentName());
+                        }
+                        if (task.getRequest() == null || task.getRequest()
+                                .isBlank()) {
+                            throw new IllegalArgumentException("task request is blank: " + task.getTaskId());
+                        }
+                    })
+                    .toList();
+            return DynamicTaskPlan.builder()
+                    .tasks(tasks)
+                    .maxConcurrency((Integer) root.getOrDefault("maxConcurrency", 4))
+                    .requireConfirmation(Boolean.TRUE.equals(root.get("requireConfirmation")))
+                    .failFast(Boolean.TRUE.equals(root.get("failFast")))
+                    .build();
+        } catch (JsonProcessingException | ClassCastException exception) {
+            throw new IllegalArgumentException("invalid agent plan", exception);
+        }
     }
 
     private String extractJson(String content) {
