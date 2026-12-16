@@ -168,8 +168,8 @@ public class SshExecuteAdkTool {
     public static void setCurrentTerminalSession(String terminalSessionId) {
         currentTerminalSession.set(terminalSessionId);
         sessionTerminalSessionId = terminalSessionId;
-        log.info("[ThreadLocal] 设置终端会话: thread={}, terminalSession={}",
-                 Thread.currentThread().getName(), terminalSessionId);
+        log.info("[ThreadLocal] 设置终端会话: thread={}, terminalSession={}", Thread.currentThread()
+                .getName(), terminalSessionId);
     }
 
     /**
@@ -199,17 +199,15 @@ public class SshExecuteAdkTool {
         // ThreadLocal 为空时回退到会话级变量（线程池场景下 ThreadLocal 可能失效）
         if (terminalSessionId == null || terminalSessionId.isEmpty()) {
             terminalSessionId = sessionTerminalSessionId;
-            log.info("[executeCommand] ThreadLocal 为空，回退到会话级变量: terminalSessionId={}",
-                     terminalSessionId);
+            log.info("[executeCommand] ThreadLocal 为空，回退到会话级变量: terminalSessionId={}", terminalSessionId);
         }
 
-        log.info("[executeCommand] thread={}, terminalSessionId={}, command={}",
-                 Thread.currentThread().getName(), terminalSessionId, command);
+        log.info("[executeCommand] thread={}, terminalSessionId={}, command={}", Thread.currentThread()
+                .getName(), terminalSessionId, command);
 
         if (terminalSessionId == null || terminalSessionId.isEmpty()) {
             log.warn("[executeCommand] 终端会话ID为空，无法执行命令");
-            return Map.of("success", false, "output", "未绑定 SSH 终端会话。请先打开 SSH 终端连接。",
-                          "command", command);
+            return Map.of("success", false, "output", "未绑定 SSH 终端会话。请先打开 SSH 终端连接。", "command", command);
         }
 
         // ============================================================================
@@ -223,55 +221,51 @@ public class SshExecuteAdkTool {
         DangerCheckResult dangerCheck = dangerousCommandDetector.detect(command);
         if (dangerCheck.isBlocked()) {
             log.warn("[executeCommand] 危险命令被拦截: session={}, level={}, rule={}, category={}, command={}",
-                     terminalSessionId, dangerCheck.getRiskLevel(), dangerCheck.getRuleId(),
-                     dangerCheck.getCategory(), command);
+                    terminalSessionId, dangerCheck.getRiskLevel(), dangerCheck.getRuleId(), dangerCheck.getCategory(),
+                    command);
 
             Map<String, Object> blockedResp = new HashMap<>();
             blockedResp.put("success", false);
             blockedResp.put("blocked", true);
             blockedResp.put("command", command);
-            blockedResp.put("riskLevel", dangerCheck.getRiskLevel() != null
-                    ? dangerCheck.getRiskLevel().name() : null);
+            blockedResp.put("riskLevel", dangerCheck.getRiskLevel() != null ? dangerCheck.getRiskLevel()
+                    .name() : null);
             blockedResp.put("ruleId", dangerCheck.getRuleId());
             blockedResp.put("category", dangerCheck.getCategory());
-            blockedResp.put("output", "命令已被安全策略拦截，未在目标服务器执行。风险等级: "
-                    + (dangerCheck.getRiskLevel() != null ? dangerCheck.getRiskLevel().getDesc() : "未知")
-                    + "；风险分类: " + dangerCheck.getCategory()
-                    + "；命中规则: " + dangerCheck.getRuleId()
-                    + "；原因: " + dangerCheck.getReason());
+            blockedResp.put("output",
+                    "命令已被安全策略拦截，未在目标服务器执行。风险等级: " + (dangerCheck.getRiskLevel() != null ? dangerCheck.getRiskLevel()
+                            .getDesc() : "未知") + "；风险分类: " + dangerCheck.getCategory() + "；命中规则: " + dangerCheck.getRuleId() + "；原因: " + dangerCheck.getReason());
             blockedResp.put("suggestion", dangerCheck.getSuggestion());
             return blockedResp;
         }
 
         // 未被拦截但命中了风险规则：放行执行，同时把风险透传给模型，提示其向用户预警
-        boolean dangerWarned = dangerCheck.getRiskLevel() != null
-                && dangerCheck.getRiskLevel().getWeight() >= DangerRiskLevel.MEDIUM.getWeight();
+        boolean dangerWarned = dangerCheck.getRiskLevel() != null && dangerCheck.getRiskLevel()
+                .getWeight() >= DangerRiskLevel.MEDIUM.getWeight();
         if (dangerWarned) {
-            log.warn("[executeCommand] 危险命令告警放行: session={}, level={}, rule={}, command={}",
-                     terminalSessionId, dangerCheck.getRiskLevel(), dangerCheck.getRuleId(), command);
+            log.warn("[executeCommand] 危险命令告警放行: session={}, level={}, rule={}, command={}", terminalSessionId,
+                    dangerCheck.getRiskLevel(), dangerCheck.getRuleId(), command);
         }
 
         // 检查会话是否存在
         if (!sshTerminalService.sessionExists(terminalSessionId)) {
             log.warn("[executeCommand] 终端会话不存在: {}", terminalSessionId);
-            return Map.of("success", false, "output",
-                          "SSH 终端会话不存在或已关闭: " + terminalSessionId, "command", command);
+            return Map.of("success", false, "output", "SSH 终端会话不存在或已关闭: " + terminalSessionId, "command",
+                    command);
         }
 
         try {
             log.info("SSH 执行命令: session={}, command={}", terminalSessionId, command);
 
             // 走 exec 通道：命令真正执行完才返回，输出与命令严格对应，并带真实退出码
-            TerminalExecResult result = sshTerminalService.executeCommand(
-                    terminalSessionId, command, execTimeoutSeconds);
+            TerminalExecResult result = sshTerminalService.executeCommand(terminalSessionId, command,
+                    execTimeoutSeconds);
 
             String rawOutput = result.getOutput();
             String output = truncateOutput(rawOutput);
 
-            log.info(
-                    "SSH 命令执行完成: exitCode={}, timeout={}, duration={}ms, outputLength={}, output={}",
-                    result.getExitCode(), result.isTimeout(), result.getDurationMs(),
-                    rawOutput.length(), output);
+            log.info("SSH 命令执行完成: exitCode={}, timeout={}, duration={}ms, outputLength={}, output={}",
+                    result.getExitCode(), result.isTimeout(), result.getDurationMs(), rawOutput.length(), output);
 
             // 成功判定：退出码优先；退出码未知（-1）时回退到关键词判断
             boolean success = result.isSuccess();
@@ -292,9 +286,8 @@ public class SshExecuteAdkTool {
 
             if (result.isTimeout()) {
                 resp.put("timeout", true);
-                resp.put("suggestion", "命令执行超过 " + execTimeoutSeconds + " 秒仍未结束，已被中断。"
-                        + "建议：①确认命令本身不会长时间阻塞（如 apt update、tail -f、watch）；"
-                        + "②改用带条件的后台方式执行；③确实需要更长等待时间时，请让用户确认后调大 ssh.agent.exec.timeout-seconds。");
+                resp.put("suggestion",
+                        "命令执行超过 " + execTimeoutSeconds + " 秒仍未结束，已被中断。" + "建议：①确认命令本身不会长时间阻塞（如 apt update、tail -f、watch）；" + "②改用带条件的后台方式执行；③确实需要更长等待时间时，请让用户确认后调大 ssh.agent.exec.timeout-seconds。");
             } else if (!success) {
                 resp.put("suggestion", analyzeError(rawOutput, command, result.getExitCode()));
             }
@@ -303,8 +296,7 @@ public class SshExecuteAdkTool {
 
         } catch (Exception e) {
             log.error("SSH 命令执行异常: session={}, command={}", terminalSessionId, command, e);
-            return Map.of("success", false, "output", "命令执行异常: " + e.getMessage(), "command",
-                          command);
+            return Map.of("success", false, "output", "命令执行异常: " + e.getMessage(), "command", command);
         }
     }
 
@@ -324,9 +316,13 @@ public class SshExecuteAdkTool {
         }
         int headLength = (int) (limit * 0.7);
         int tailLength = limit - headLength;
-        return output.substring(0, headLength)
-                + "\n...[输出过长，中间 " + (output.length() - limit) + " 字符已省略]...\n"
-                + output.substring(output.length() - tailLength);
+        return output.substring(0,
+                headLength) + "\n...[输出过长，中间 " + (output.length() - limit) + " 字符已省略]...\n" + output.substring(
+                output.length() - tailLength);
+    }
+
+    public static String currentValue() {
+        return currentTerminalSession.get();
     }
 
 
@@ -365,188 +361,21 @@ public class SshExecuteAdkTool {
 
         String[] errorIndicators = {
                 // ---------- 1. 命令 / 文件 / 资源不存在 ----------
-                "command not found",
-                "command not recognised",
-                "is not recognized as an internal or external command",
-                "no such file or directory",
-                "no such file",
-                "no such device",
-                "no such device or address",
-                "no such user",
-                "no such host",
-                "no such process",
-                "no such container",
-                "no such image",
-                "no such package",
-                "no such device or address",
-                "no matching",
-                "cannot find",
-                "could not find",
-                "couldn't find",
-                "does not exist",
-                "not exist",
-                "not found in path",
-                "unknown command",
-                "unknown option",
-                "unknown argument",
-                "unknown flag",
-                "unknown host",
-                "unknown error",
-                "unrecognized command",
-                "unrecognized option",
-                "unrecognized argument",
-                "unrecognized flag",
-                "not installed",
-                "modulenotfounderror",
-                "no module named",
+                "command not found", "command not recognised", "is not recognized as an internal or external command", "no such file or directory", "no such file", "no such device", "no such device or address", "no such user", "no such host", "no such process", "no such container", "no such image", "no such package", "no such device or address", "no matching", "cannot find", "could not find", "couldn't find", "does not exist", "not exist", "not found in path", "unknown command", "unknown option", "unknown argument", "unknown flag", "unknown host", "unknown error", "unrecognized command", "unrecognized option", "unrecognized argument", "unrecognized flag", "not installed", "modulenotfounderror", "no module named",
                 // ---------- 2. 权限 / 认证 ----------
-                "permission denied",
-                "access denied",
-                "operation not permitted",
-                "not permitted",
-                "not allowed",
-                "you are not authorized",
-                "unauthorized",
-                "forbidden",
-                "authentication failed",
-                "auth failed",
-                "invalid credentials",
-                "bad credentials",
-                "no supported authentication methods",
-                "host key verification failed",
-                "too many authentication failures",
-                "root login refused",
+                "permission denied", "access denied", "operation not permitted", "not permitted", "not allowed", "you are not authorized", "unauthorized", "forbidden", "authentication failed", "auth failed", "invalid credentials", "bad credentials", "no supported authentication methods", "host key verification failed", "too many authentication failures", "root login refused",
                 // ---------- 3. 参数 / 用法 / 语法 ----------
-                "invalid argument",
-                "invalid option",
-                "invalid parameter",
-                "invalid syntax",
-                "illegal option",
-                "unexpected argument",
-                "unexpected token",
-                "unexpected eof",
-                "bad flag",
-                "too many arguments",
-                "missing argument",
-                "missing required",
-                "required argument",
-                "required parameter",
-                "syntax error",
-                "parse error",
-                "parsing error",
-                "usage:",
-                "try '",
+                "invalid argument", "invalid option", "invalid parameter", "invalid syntax", "illegal option", "unexpected argument", "unexpected token", "unexpected eof", "bad flag", "too many arguments", "missing argument", "missing required", "required argument", "required parameter", "syntax error", "parse error", "parsing error", "usage:", "try '",
                 // ---------- 4. 资源 / 容量 / 存储 ----------
-                "no space left on device",
-                "disk quota exceeded",
-                "out of memory",
-                "out of disk space",
-                "cannot allocate memory",
-                "too many open files",
-                "too many connections",
-                "resource busy",
-                "device or resource busy",
-                "text file busy",
-                "read-only file system",
-                "readonly file system",
-                "address already in use",
-                "file exists",
-                "cannot create",
-                "cannot remove",
-                "cannot open",
-                "cannot start",
-                "cannot write",
-                "cannot mount",
-                "cannot install",
+                "no space left on device", "disk quota exceeded", "out of memory", "out of disk space", "cannot allocate memory", "too many open files", "too many connections", "resource busy", "device or resource busy", "text file busy", "read-only file system", "readonly file system", "address already in use", "file exists", "cannot create", "cannot remove", "cannot open", "cannot start", "cannot write", "cannot mount", "cannot install",
                 // ---------- 5. 网络 / 连接 ----------
-                "connection refused",
-                "connection reset",
-                "connection timed out",
-                "connection closed",
-                "connection aborted",
-                "lost connection",
-                "broken pipe",
-                "no route to host",
-                "network is unreachable",
-                "network is down",
-                "host is unreachable",
-                "host is down",
-                "name or service not known",
-                "temporary failure in name resolution",
-                "could not resolve host",
-                "nodename nor servname provided",
-                "timed out",
-                "timeout exceeded",
-                "connection timeout",
-                "proxyconnect",
-                "ssl connection error",
-                "temporary failure",
+                "connection refused", "connection reset", "connection timed out", "connection closed", "connection aborted", "lost connection", "broken pipe", "no route to host", "network is unreachable", "network is down", "host is unreachable", "host is down", "name or service not known", "temporary failure in name resolution", "could not resolve host", "nodename nor servname provided", "timed out", "timeout exceeded", "connection timeout", "proxyconnect", "ssl connection error", "temporary failure",
                 // ---------- 6. 进程 / 崩溃 / 退出码 ----------
-                "segmentation fault",
-                "core dumped",
-                "aborted",
-                "killed",
-                "terminated",
-                "non-zero exit",
-                "nonzero exit",
-                "returned non-zero",
-                "exception in thread",
-                "java.lang.",
-                "caused by:",
+                "segmentation fault", "core dumped", "aborted", "killed", "terminated", "non-zero exit", "nonzero exit", "returned non-zero", "exception in thread", "java.lang.", "caused by:",
                 // ---------- 7. 通用错误关键词 ----------
-                "error:",
-                "error ",
-                "(error)",
-                "err:",
-                "err ",
-                "err!",
-                "npm err",
-                "npm error",
-                "yarn error",
-                "failed",
-                "failure",
-                "fatal:",
-                "fatal ",
-                "panic:",
-                "severe:",
-                "critical:",
-                "unable to",
-                "unable ",
-                "could not",
-                "couldn't",
-                "cannot ",
-                "can't ",
-                "not implemented",
-                "unsupported",
-                "internal server error",
-                "bad gateway",
-                "gateway timeout",
-                "service unavailable",
-                "traceback (most recent call last)",
-                "exception",
+                "error:", "error ", "(error)", "err:", "err ", "err!", "npm err", "npm error", "yarn error", "failed", "failure", "fatal:", "fatal ", "panic:", "severe:", "critical:", "unable to", "unable ", "could not", "couldn't", "cannot ", "can't ", "not implemented", "unsupported", "internal server error", "bad gateway", "gateway timeout", "service unavailable", "traceback (most recent call last)", "exception",
                 // ---------- 8. 中文输出 ----------
-                "错误",
-                "失败",
-                "异常",
-                "超时",
-                "无效",
-                "拒绝访问",
-                "拒绝连接",
-                "权限不足",
-                "找不到",
-                "未找到",
-                "不存在",
-                "无法连接",
-                "无法访问",
-                "无法创建",
-                "空间不足",
-                "磁盘空间",
-                "内存不足",
-                "已存在",
-                "未安装",
-                "参数错误",
-                "语法错误"
-        };
+                "错误", "失败", "异常", "超时", "无效", "拒绝访问", "拒绝连接", "权限不足", "找不到", "未找到", "不存在", "无法连接", "无法访问", "无法创建", "空间不足", "磁盘空间", "内存不足", "已存在", "未安装", "参数错误", "语法错误"};
 
         for (String indicator : errorIndicators) {
             if (normalized.contains(indicator)) {
@@ -576,151 +405,104 @@ public class SshExecuteAdkTool {
 
         // 0. 按退出码定位（最可靠，优先于关键词匹配）
         if (exitCode == 127) {
-            return "命令不存在（exit code 127）。建议：①核对命令拼写；②用 which/command -v <命令> 确认是否在 PATH 中；"
-                    + "③若软件未安装，先安装（如 apt install / yum install）；④若命令在容器内，改用绝对路径执行。";
+            return "命令不存在（exit code 127）。建议：①核对命令拼写；②用 which/command -v <命令> 确认是否在 PATH 中；" + "③若软件未安装，先安装（如 apt install / yum install）；④若命令在容器内，改用绝对路径执行。";
         }
         if (exitCode == 126) {
-            return "命令存在但不可执行（exit code 126）。建议：①检查文件权限（ls -l），必要时 chmod +x <文件>；"
-                    + "②确认执行的是目录或无权限文件；③改用 sudo 执行。";
+            return "命令存在但不可执行（exit code 126）。建议：①检查文件权限（ls -l），必要时 chmod +x <文件>；" + "②确认执行的是目录或无权限文件；③改用 sudo 执行。";
         }
         if (exitCode > 128) {
-            return "命令被信号 " + (exitCode - 128) + " 终止（exit code " + exitCode + "）。"
-                    + "建议：①确认是否被 OOM Killer 杀掉（dmesg | tail -20）；②命令是否需要 tty（vim/top 等交互式程序在 exec 通道下不可用）；"
-                    + "③是否被 Ctrl+C 或超时中断。";
+            return "命令被信号 " + (exitCode - 128) + " 终止（exit code " + exitCode + "）。" + "建议：①确认是否被 OOM Killer 杀掉（dmesg | tail -20）；②命令是否需要 tty（vim/top 等交互式程序在 exec 通道下不可用）；" + "③是否被 Ctrl+C 或超时中断。";
         }
         if (exitCode > 0) {
-            return "命令执行失败，退出码 " + exitCode + "。建议：优先看输出最后几行，那通常才是真正的失败原因；"
-                    + "必要时加上调试参数（如 curl -v、docker --debug）重跑一次确认细节。";
+            return "命令执行失败，退出码 " + exitCode + "。建议：优先看输出最后几行，那通常才是真正的失败原因；" + "必要时加上调试参数（如 curl -v、docker --debug）重跑一次确认细节。";
         }
 
         // 1. SSH 认证 / 免密
-        if (containsAny(normalized, "authentication failed", "auth failed", "invalid credentials",
-                        "bad credentials",
-                        "no supported authentication methods", "host key verification failed",
-                        "too many authentication failures",
-                        "permission denied (publickey", "root login refused", "认证失败",
-                        "身份验证失败", "身份验证错误")) {
-            return "SSH 认证失败。建议：①确认用户名与认证方式（密码/密钥）是否正确；②确认公钥已写入目标机 ~/.ssh/authorized_keys 且权限为 600；"
-                    + "③host key verification failed 时先执行 ssh-keygen -R <目标IP> 清理旧指纹；④认证失败次数过多会被服务端临时封禁，需等待后再试。";
+        if (containsAny(normalized, "authentication failed", "auth failed", "invalid credentials", "bad credentials",
+                "no supported authentication methods", "host key verification failed",
+                "too many authentication failures", "permission denied (publickey", "root login refused", "认证失败",
+                "身份验证失败", "身份验证错误")) {
+            return "SSH 认证失败。建议：①确认用户名与认证方式（密码/密钥）是否正确；②确认公钥已写入目标机 ~/.ssh/authorized_keys 且权限为 600；" + "③host key verification failed 时先执行 ssh-keygen -R <目标IP> 清理旧指纹；④认证失败次数过多会被服务端临时封禁，需等待后再试。";
         }
 
         // 2. 命令不存在
         if (containsAny(normalized, "command not found", "command not recognised",
-                        "is not recognized as an internal or external command", "unknown command",
-                        "not found in path",
-                        "modulenotfounderror", "no module named", "未找到命令", "未知命令",
-                        "不是内部或外部命令")) {
-            return "命令不存在或不在 PATH 中。建议：①核对命令拼写；②确认软件包是否已安装（apt install / yum install / apk add）；"
-                    + "③已安装则检查其 bin 目录是否在 PATH 中（echo $PATH）；④该命令在容器内可能需要改用绝对路径。";
+                "is not recognized as an internal or external command", "unknown command", "not found in path",
+                "modulenotfounderror", "no module named", "未找到命令", "未知命令", "不是内部或外部命令")) {
+            return "命令不存在或不在 PATH 中。建议：①核对命令拼写；②确认软件包是否已安装（apt install / yum install / apk add）；" + "③已安装则检查其 bin 目录是否在 PATH 中（echo $PATH）；④该命令在容器内可能需要改用绝对路径。";
         }
 
         // 3. 文件 / 目录不存在
-        if (containsAny(normalized, "no such file or directory", "no such file", "no such device",
-                        "no such host",
-                        "no such user", "no such process", "no such container", "no such image",
-                        "cannot find", "could not find",
-                        "couldn't find", "does not exist", "not exist", "找不到", "未找到",
-                        "不存在")) {
-            return "文件或目录不存在。建议：①用 ls / pwd 确认目标路径是否真实存在；②检查路径拼写与大小写（Linux 区分大小写）；"
-                    + "③改用绝对路径；④注意相对路径是相对于当前工作目录，而非你以为的目录。";
+        if (containsAny(normalized, "no such file or directory", "no such file", "no such device", "no such host",
+                "no such user", "no such process", "no such container", "no such image", "cannot find",
+                "could not find", "couldn't find", "does not exist", "not exist", "找不到", "未找到", "不存在")) {
+            return "文件或目录不存在。建议：①用 ls / pwd 确认目标路径是否真实存在；②检查路径拼写与大小写（Linux 区分大小写）；" + "③改用绝对路径；④注意相对路径是相对于当前工作目录，而非你以为的目录。";
         }
 
         // 4. 权限不足
-        if (containsAny(normalized, "permission denied", "access denied", "operation not permitted",
-                        "not permitted",
-                        "not allowed", "you are not authorized", "unauthorized", "forbidden",
-                        "权限不足", "拒绝访问", "拒绝")) {
-            return "权限不足。建议：①用 sudo 重新执行；②用 ls -l 检查目标文件/目录的 owner 与权限位；"
-                    + "③确认当前用户是否在所需用户组中；④若报错来自容器内，注意容器内 root 与宿主机 root 并非同一用户。";
+        if (containsAny(normalized, "permission denied", "access denied", "operation not permitted", "not permitted",
+                "not allowed", "you are not authorized", "unauthorized", "forbidden", "权限不足", "拒绝访问", "拒绝")) {
+            return "权限不足。建议：①用 sudo 重新执行；②用 ls -l 检查目标文件/目录的 owner 与权限位；" + "③确认当前用户是否在所需用户组中；④若报错来自容器内，注意容器内 root 与宿主机 root 并非同一用户。";
         }
 
         // 5. 参数 / 用法错误
-        if (containsAny(normalized, "invalid argument", "invalid option", "invalid parameter",
-                        "invalid syntax",
-                        "illegal option", "unrecognized option", "unrecognized argument",
-                        "unrecognized flag", "unknown option",
-                        "unknown argument", "unknown flag", "unexpected argument", "bad flag",
-                        "too many arguments",
-                        "missing argument", "missing required", "required argument",
-                        "required parameter", "usage:", "try '",
-                        "参数错误", "未知参数", "无效参数", "用法:")) {
-            return "命令参数或用法不正确。建议：①执行该命令的 --help / -h 查看正确用法；②检查参数顺序、取值范围与取值格式；"
-                    + "③确认当前版本是否支持该参数（command --version）。";
+        if (containsAny(normalized, "invalid argument", "invalid option", "invalid parameter", "invalid syntax",
+                "illegal option", "unrecognized option", "unrecognized argument", "unrecognized flag", "unknown option",
+                "unknown argument", "unknown flag", "unexpected argument", "bad flag", "too many arguments",
+                "missing argument", "missing required", "required argument", "required parameter", "usage:", "try '",
+                "参数错误", "未知参数", "无效参数", "用法:")) {
+            return "命令参数或用法不正确。建议：①执行该命令的 --help / -h 查看正确用法；②检查参数顺序、取值范围与取值格式；" + "③确认当前版本是否支持该参数（command --version）。";
         }
 
         // 6. 语法 / 解析错误
-        if (containsAny(normalized, "syntax error", "parse error", "parsing error",
-                        "unexpected token", "unexpected eof",
-                        "invalid syntax", "语法错误")) {
-            return "命令语法错误或脚本解析失败。建议：①检查引号是否成对、管道符 | 与重定向 > 是否正确；"
-                    + "②复杂命令先拆成多步执行；③脚本类报错按提示的行号定位；④含变量的命令注意是否需要转义。";
+        if (containsAny(normalized, "syntax error", "parse error", "parsing error", "unexpected token",
+                "unexpected eof", "invalid syntax", "语法错误")) {
+            return "命令语法错误或脚本解析失败。建议：①检查引号是否成对、管道符 | 与重定向 > 是否正确；" + "②复杂命令先拆成多步执行；③脚本类报错按提示的行号定位；④含变量的命令注意是否需要转义。";
         }
 
         // 7. 网络 / 连接
-        if (containsAny(normalized, "connection refused", "connection reset",
-                        "connection timed out", "connection closed",
-                        "connection aborted", "lost connection", "broken pipe", "no route to host",
-                        "network is unreachable",
-                        "network is down", "host is unreachable", "host is down",
-                        "name or service not known",
-                        "temporary failure in name resolution", "could not resolve host",
-                        "nodename nor servname provided",
-                        "timed out", "timeout exceeded", "connection timeout", "proxyconnect",
-                        "ssl connection error",
-                        "连接失败", "连接被拒绝", "连接超时", "无法连接", "网络不可达",
-                        "解析失败")) {
-            return "网络连接失败。建议：①确认目标服务是否已启动（systemctl status <服务> / ps -ef | grep <进程>）；"
-                    + "②确认端口是否在监听（ss -lntp）；③检查防火墙与安全组规则；④确认目标 IP/域名可达（ping / nc -zv host port）；"
-                    + "⑤DNS 异常时检查 /etc/resolv.conf。";
+        if (containsAny(normalized, "connection refused", "connection reset", "connection timed out",
+                "connection closed", "connection aborted", "lost connection", "broken pipe", "no route to host",
+                "network is unreachable", "network is down", "host is unreachable", "host is down",
+                "name or service not known", "temporary failure in name resolution", "could not resolve host",
+                "nodename nor servname provided", "timed out", "timeout exceeded", "connection timeout", "proxyconnect",
+                "ssl connection error", "连接失败", "连接被拒绝", "连接超时", "无法连接", "网络不可达", "解析失败")) {
+            return "网络连接失败。建议：①确认目标服务是否已启动（systemctl status <服务> / ps -ef | grep <进程>）；" + "②确认端口是否在监听（ss -lntp）；③检查防火墙与安全组规则；④确认目标 IP/域名可达（ping / nc -zv host port）；" + "⑤DNS 异常时检查 /etc/resolv.conf。";
         }
 
         // 8. 资源 / 磁盘 / 占用
-        if (containsAny(normalized, "no space left on device", "disk quota exceeded",
-                        "out of memory", "out of disk space",
-                        "cannot allocate memory", "too many open files", "too many connections",
-                        "resource busy",
-                        "device or resource busy", "text file busy", "read-only file system",
-                        "readonly file system",
-                        "address already in use", "file exists", "空间不足", "磁盘空间", "内存不足",
-                        "已存在", "只读")) {
-            return "系统资源不足或目标被占用。建议：①df -h / du -sh 定位磁盘占用并清理；②free -h 查看内存；"
-                    + "③确认端口/文件未被其他进程占用（lsof -i :端口）；④只读文件系统需检查挂载参数或重新挂载。";
+        if (containsAny(normalized, "no space left on device", "disk quota exceeded", "out of memory",
+                "out of disk space", "cannot allocate memory", "too many open files", "too many connections",
+                "resource busy", "device or resource busy", "text file busy", "read-only file system",
+                "readonly file system", "address already in use", "file exists", "空间不足", "磁盘空间", "内存不足",
+                "已存在", "只读")) {
+            return "系统资源不足或目标被占用。建议：①df -h / du -sh 定位磁盘占用并清理；②free -h 查看内存；" + "③确认端口/文件未被其他进程占用（lsof -i :端口）；④只读文件系统需检查挂载参数或重新挂载。";
         }
 
         // 9. 进程异常退出 / 崩溃
-        if (containsAny(normalized, "segmentation fault", "core dumped", "aborted", "killed",
-                        "terminated",
-                        "non-zero exit", "nonzero exit", "returned non-zero", "exception in thread",
-                        "java.lang.", "caused by:",
-                        "被杀死", "进程退出")) {
-            return "进程异常退出或被系统终止。建议：①执行 echo $? 查看退出码；②用 dmesg / journalctl 确认是否被 OOM Killer 杀掉；"
-                    + "③core dumped 可用 gdb 定位崩溃点；④确认是否被人工中断（Ctrl+C）。";
+        if (containsAny(normalized, "segmentation fault", "core dumped", "aborted", "killed", "terminated",
+                "non-zero exit", "nonzero exit", "returned non-zero", "exception in thread", "java.lang.", "caused by:",
+                "被杀死", "进程退出")) {
+            return "进程异常退出或被系统终止。建议：①执行 echo $? 查看退出码；②用 dmesg / journalctl 确认是否被 OOM Killer 杀掉；" + "③core dumped 可用 gdb 定位崩溃点；④确认是否被人工中断（Ctrl+C）。";
         }
 
         // 10. 容器 / Docker
-        if (containsAny(normalized, "cannot connect to the docker daemon", "docker:",
-                        "no such container", "no such image",
-                        "image not found", "pull access denied", "manifest unknown",
-                        "is not running", "container not found")) {
-            return "容器 / 镜像相关错误。建议：①systemctl status docker 确认 dockerd 已运行；②docker images 确认本地镜像存在；"
-                    + "③私有仓库需先 docker login；④镜像名与标签是否写错；⑤容器未启动时用 docker ps -a 查看状态与退出码。";
+        if (containsAny(normalized, "cannot connect to the docker daemon", "docker:", "no such container",
+                "no such image", "image not found", "pull access denied", "manifest unknown", "is not running",
+                "container not found")) {
+            return "容器 / 镜像相关错误。建议：①systemctl status docker 确认 dockerd 已运行；②docker images 确认本地镜像存在；" + "③私有仓库需先 docker login；④镜像名与标签是否写错；⑤容器未启动时用 docker ps -a 查看状态与退出码。";
         }
 
         // 11. 服务 / systemd
-        if (containsAny(normalized, "unit not found", "job for", "failed to start",
-                        "failed to load", "no such unit")) {
-            return "系统服务操作失败。建议：①systemctl list-unit-files | grep <名称> 确认服务名是否正确（注意 .service 后缀）；"
-                    + "②systemctl status <服务> 查看详细状态；③查看 journalctl -u <服务> -n 50 获取真实失败原因。";
+        if (containsAny(normalized, "unit not found", "job for", "failed to start", "failed to load", "no such unit")) {
+            return "系统服务操作失败。建议：①systemctl list-unit-files | grep <名称> 确认服务名是否正确（注意 .service 后缀）；" + "②systemctl status <服务> 查看详细状态；③查看 journalctl -u <服务> -n 50 获取真实失败原因。";
         }
 
         // 12. 通用失败
-        if (containsAny(normalized, "failed", "failure", "fatal:", "panic:", "severe:", "critical:",
-                        "error:",
-                        "unable to", "could not", "couldn't", "cannot ", "can't ",
-                        "not implemented", "unsupported",
-                        "失败", "错误", "异常")) {
-            return "命令执行失败。建议：①优先看输出最后几行，那通常才是真正的失败原因；②确认依赖的服务/进程是否已启动；"
-                    + "③用更详细的日志复现（journalctl -u <服务> -n 50 / docker logs <容器>）；④必要时先执行 --help 确认用法。";
+        if (containsAny(normalized, "failed", "failure", "fatal:", "panic:", "severe:", "critical:", "error:",
+                "unable to", "could not", "couldn't", "cannot ", "can't ", "not implemented", "unsupported", "失败",
+                "错误", "异常")) {
+            return "命令执行失败。建议：①优先看输出最后几行，那通常才是真正的失败原因；②确认依赖的服务/进程是否已启动；" + "③用更详细的日志复现（journalctl -u <服务> -n 50 / docker logs <容器>）；④必要时先执行 --help 确认用法。";
         }
 
         // 13. 兜底：把最后一行有效输出作为线索返回
@@ -738,14 +520,15 @@ public class SshExecuteAdkTool {
      * 3) 转小写
      */
     private String normalizeForMatch(String output, String command) {
-        String cleaned = ANSI_PATTERN.matcher(output).replaceAll("");
+        String cleaned = ANSI_PATTERN.matcher(output)
+                .replaceAll("");
 
-        if (command != null && !command.trim().isEmpty()) {
+        if (command != null && !command.trim()
+                .isEmpty()) {
             String trimmedCommand = command.trim();
             int echoIndex = findCommandEchoIndex(cleaned, trimmedCommand);
             if (echoIndex >= 0) {
-                cleaned = cleaned.substring(0, echoIndex)
-                        + cleaned.substring(echoIndex + trimmedCommand.length());
+                cleaned = cleaned.substring(0, echoIndex) + cleaned.substring(echoIndex + trimmedCommand.length());
             }
         }
         return cleaned.toLowerCase();
@@ -764,8 +547,7 @@ public class SshExecuteAdkTool {
                 return -1;
             }
             int end = idx + command.length();
-            boolean lineEnd = end >= text.length() || text.charAt(end) == '\r' || text.charAt(
-                    end) == '\n';
+            boolean lineEnd = end >= text.length() || text.charAt(end) == '\r' || text.charAt(end) == '\n';
             if (lineEnd) {
                 return idx;
             }
@@ -780,7 +562,8 @@ public class SshExecuteAdkTool {
         if (output == null) {
             return "";
         }
-        String cleaned = ANSI_PATTERN.matcher(output).replaceAll("");
+        String cleaned = ANSI_PATTERN.matcher(output)
+                .replaceAll("");
         String[] lines = cleaned.split("\\R");
         for (int i = lines.length - 1; i >= 0; i--) {
             String line = lines[i].trim();
