@@ -6,6 +6,7 @@ import com.charlie.ai.domain.agent.model.entity.ChatMessageEntity;
 import com.charlie.ai.domain.agent.model.entity.ChatSessionEntity;
 import com.charlie.ai.domain.agent.model.valobj.AiAgentConfigTableVO;
 import com.charlie.ai.domain.agent.model.valobj.AiAgentRegisterVO;
+import com.charlie.ai.domain.agent.model.valobj.dynamic.AgentExecutionContext;
 import com.charlie.ai.domain.agent.model.valobj.properties.AiAgentAutoConfigProperties;
 import com.charlie.ai.domain.agent.service.IChatService;
 import com.charlie.ai.domain.agent.service.armory.factory.DefaultArmoryFactory;
@@ -25,6 +26,7 @@ import javax.annotation.Resource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -47,6 +49,11 @@ public class ChatService implements IChatService {
     private IChatHistoryRepository chatHistoryRepository;
 
     private final Map<String, String> userSessions = new ConcurrentHashMap<>();
+
+    /**
+     * 业务会话 ID -> SSH 终端会话 ID 绑定关系，用于派发子 Agent 时透传终端上下文
+     */
+    private final Map<String, String> sessionTerminalContext = new ConcurrentHashMap<>();
 
     @Override
     public List<AiAgentConfigTableVO.Agent> queryAiAgentConfigList() {
@@ -92,6 +99,22 @@ public class ChatService implements IChatService {
         });
     }
 
+    /**
+     * 建立/更新业务会话与 SSH 终端会话的绑定关系（供后续消息流式处理时回填）
+     */
+    public void bindTerminalSession(String sessionId, String terminalSessionId) {
+        if (sessionId != null && !sessionId.isBlank() && terminalSessionId != null && !terminalSessionId.isBlank()) {
+            sessionTerminalContext.put(sessionId, terminalSessionId);
+        }
+    }
+
+    /**
+     * 查询业务会话绑定的 SSH 终端会话 ID，未绑定时返回 Optional.empty()
+     */
+    public Optional<String> getTerminalSession(String sessionId) {
+        return Optional.ofNullable(sessionTerminalContext.get(sessionId));
+    }
+
     private String buildSessionKey(String agentId, String userId) {
         return agentId + ":" + userId;
     }
@@ -128,6 +151,18 @@ public class ChatService implements IChatService {
         return outputs;
     }
 
+    /**
+     * 带执行上下文的消息处理：先把上下文中的 SSH 终端会话写入 ThreadLocal，
+     * 使本轮对话（含子 Agent 派发）内的 SSH 工具复用该终端，再走标准消息处理。
+     */
+    public List<String> handleMessage(String agentId, String userId, String sessionId, String message,
+            AgentExecutionContext context) {
+        if (context != null && context.getTerminalSessionId() != null) {
+            SshExecuteAdkTool.setCurrentTerminalSession(context.getTerminalSessionId());
+        }
+        return handleMessage(agentId, userId, sessionId, message);
+    }
+
     @Override
     public Flowable<Event> handleMessageStream(String agentId, String userId, String sessionId, String message) {
         AiAgentRegisterVO aiAgentRegisterVO = defaultArmoryFactory.getAiAgentRegisterVO(agentId);
@@ -135,16 +170,11 @@ public class ChatService implements IChatService {
         if (null == aiAgentRegisterVO) {
             throw new AppException(ResponseCode.E0001.getCode());
         }
+
         Runner runner = aiAgentRegisterVO.getRunner();
 
         Content userMsg = Content.fromParts(Part.fromText(message));
-
-        // 未绑定终端会话：显式清理一次，避免读到上一次请求残留的会话 ID
-        return Flowable.defer(() -> {
-                    SshExecuteAdkTool.clearCurrentTerminalSession();
-                    return runner.runAsync(userId, sessionId, userMsg);
-                })
-                .doFinally(() -> SshExecuteAdkTool.clearCurrentTerminalSession());
+        return runner.runAsync(userId, sessionId, userMsg);
     }
 
     @Override
@@ -155,34 +185,21 @@ public class ChatService implements IChatService {
         if (null == aiAgentRegisterVO) {
             throw new AppException(ResponseCode.E0001.getCode());
         }
+
         Runner runner = aiAgentRegisterVO.getRunner();
+
+        // 设置终端会话ID到ThreadLocal，供 MCP 工具使用
+        if (terminalSessionId != null && !terminalSessionId.isEmpty()) {
+            log.info("设置终端会话ID: {}", terminalSessionId);
+            SshExecuteAdkTool.setCurrentTerminalSession(terminalSessionId);
+        } else {
+            // 本次请求未显式携带终端会话时，回退到该业务会话的绑定关系
+            getTerminalSession(sessionId).ifPresent(SshExecuteAdkTool::setCurrentTerminalSession);
+        }
 
         Content userMsg = Content.fromParts(Part.fromText(message));
 
-        /*
-         * 终端会话 ID 通过 ThreadLocal 传给 executeCommand 工具。
-         *
-         * 【为什么用 defer 而不是直接 set】
-         * ADK 的 runAsync 返回的是 cold Flowable，真正的事件流在【订阅时】才开始。
-         * 如果在方法返回前就 set，而订阅发生在另一个线程上，
-         * 工具执行时就读不到这个值（InheritableThreadLocal 只在线程创建时继承一次）。
-         * 放进 defer 里 set，保证 set 与工具执行发生在同一个订阅线程上。
-         *
-         * 【为什么必须清理】
-         * Web 容器 / 线程池会复用线程。不清理的话，下一个请求会读到上一个请求残留的
-         * terminalSessionId，导致命令被发到【别人的服务器】上执行——这是安全问题。
-         * doFinally 覆盖正常结束、异常、取消三种收尾路径。
-         */
-        return Flowable.defer(() -> {
-                    if (terminalSessionId != null && !terminalSessionId.isEmpty()) {
-                        log.info("设置终端会话ID: {}", terminalSessionId);
-                        SshExecuteAdkTool.setCurrentTerminalSession(terminalSessionId);
-                    } else {
-                        SshExecuteAdkTool.clearCurrentTerminalSession();
-                    }
-                    return runner.runAsync(userId, sessionId, userMsg);
-                })
-                .doFinally(() -> SshExecuteAdkTool.clearCurrentTerminalSession());
+        return runner.runAsync(userId, sessionId, userMsg);
     }
 
     @Override

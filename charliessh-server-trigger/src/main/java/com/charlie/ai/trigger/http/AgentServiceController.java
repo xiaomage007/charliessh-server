@@ -167,6 +167,8 @@ public class AgentServiceController implements IAgentService {
 
             // 异步执行，避免阻塞 HTTP 线程
             String finalSessionId = sessionId;
+            chatService.bindTerminalSession(finalSessionId, terminalSessionId);
+
             new Thread(() -> {
                 ObjectMapper objectMapper = new ObjectMapper();
 
