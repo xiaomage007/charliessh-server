@@ -1,5 +1,6 @@
 package com.charlie.ai.domain.agent.service.context;
 
+import com.charlie.ai.domain.agent.model.valobj.enums.ContextPlacement;
 import com.charlie.ai.domain.agent.model.valobj.prompt.MilestoneVO;
 import com.charlie.ai.domain.agent.model.valobj.prompt.PromptContextVO;
 import com.charlie.ai.domain.agent.service.IChatContextService;
@@ -85,12 +86,19 @@ public class ChatContextService implements IChatContextService {
             List<Map<String, Object>> messageHistory) {
 
         Map<String, Object> finalCtx = new HashMap<>();
+        Map<String, Object> stableContext = new HashMap<>();
+        Map<String, Object> ephemeralContext = new HashMap<>();
 
         for (IContextProvider provider : providers) {
             if (!provider.enabled()) continue;
             Map<String, Object> ctx = provider.provide(sessionId, userId, terminalSessionId, messageHistory);
             if (ctx != null) {
                 finalCtx.putAll(ctx);
+                if (ContextPlacement.STABLE_PREFIX == provider.getPlacement()) {
+                    stableContext.putAll(ctx);
+                } else {
+                    ephemeralContext.putAll(ctx);
+                }
             }
         }
 
@@ -103,6 +111,8 @@ public class ChatContextService implements IChatContextService {
                 .toolResultSummary((String) finalCtx.get("toolResultSummary"))
                 .longTermMemorySummary((String) finalCtx.get("longTermMemorySummary"))
                 .taskDescription((String) finalCtx.get("taskDescription"))
+                .stableContext(stableContext)
+                .ephemeralContext(ephemeralContext)
                 .build();
 
     }
