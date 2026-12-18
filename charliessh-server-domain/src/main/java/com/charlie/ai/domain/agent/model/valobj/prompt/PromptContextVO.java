@@ -1,9 +1,11 @@
 package com.charlie.ai.domain.agent.model.valobj.prompt;
 
+import com.charlie.ai.domain.agent.model.valobj.intent.IntentResultVO;
 import lombok.Builder;
 import lombok.Data;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * @Description: 动态上下文容器
@@ -62,4 +64,20 @@ public class PromptContextVO {
      */
     private String longTermMemorySummary;
 
+    /**
+     * 结构化意图识别结果；优先于 intentLabel 使用，能保留置信度、候选与实体。
+     */
+    private IntentResultVO intentResult;
+
+    /**
+     * 声明为 STABLE_PREFIX (稳定) 的 Provider 输出。
+     */
+    @Builder.Default
+    private Map<String, Object> stableContext = Map.of();
+
+    /**
+     * 声明为 EPHEMERAL_SUFFIX (临时)  的 Provider 输出。
+     */
+    @Builder.Default
+    private Map<String, Object> ephemeralContext = Map.of();
 }
