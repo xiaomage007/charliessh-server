@@ -1,5 +1,7 @@
 package com.charlie.ai.domain.agent.service.context.provider;
 
+import com.charlie.ai.domain.agent.model.valobj.enums.ContextPlacement;
+
 import java.util.List;
 import java.util.Map;
 
@@ -45,6 +47,13 @@ public interface IContextProvider {
     boolean enabled();
 
     /**
+     * 声明上下文属于稳定前缀还是动态尾部；默认保持旧行为，放入动态尾部。
+     */
+    default ContextPlacement getPlacement() {
+        return ContextPlacement.EPHEMERAL_SUFFIX;
+    }
+
+    /**
      * 采集上下文
      *
      * @param sessionId         对话会话 ID
@@ -54,6 +63,6 @@ public interface IContextProvider {
      * @return 上下文键值对（如 osInfo、toolResultSummary），允许为空
      */
     Map<String, Object> provide(String sessionId, String userId, String terminalSessionId,
-                                List<Map<String, Object>> messageHistory);
+            List<Map<String, Object>> messageHistory);
 
 }
