@@ -77,4 +77,7 @@ public class ConversationContextVO {
     @Builder.Default
     private int consecutiveFailures = 0;
 
+    /** 上一次完整识别结果，供 Prompt 渲染置信度、候选与实体 */
+    private IntentResultVO lastIntentResult;
+
 }

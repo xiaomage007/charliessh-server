@@ -1,6 +1,7 @@
 package com.charlie.ai.domain.agent.service.armory.matter.session;
 
 import com.charlie.ai.domain.agent.service.armory.matter.session.model.SessionSnapshot;
+import com.charlie.ai.domain.agent.service.promote.PromptEnvelope;
 import com.google.adk.events.Event;
 import com.google.adk.sessions.*;
 import com.google.common.collect.ImmutableList;
@@ -444,11 +445,11 @@ public class CustomAdkSessionService implements BaseSessionService {
      */
     private Event sanitizeUserEvent(Event event) {
         String text = event.stringifyContent();
-        if (text == null || text.isBlank()) {
+        if (text.isBlank()) {
             return event;
         }
 
-        String actualUserMessage = stripDynamicPrefix(text);
+        String actualUserMessage = PromptEnvelope.extractUserMessage(text);
         if (actualUserMessage.equals(text)) {
             return event;
         }
@@ -466,59 +467,6 @@ public class CustomAdkSessionService implements BaseSessionService {
                                     .parts(List.of(Part.fromText(actualUserMessage)))
                                     .build());
         return sanitized;
-    }
-
-
-    /**
-     * 从文本中剥离动态注入后缀。
-     *
-     * <p>优先按 {@code \n---\n} 分隔线切分；若没有分隔线，
-     * 再根据典型后缀段落标签做启发式判断。
-     *
-     * <p>案例 1：
-     * <pre>
-     *   [系统环境]
-     *   ...
-     *   ---
-     *   帮我分析日志
-     *
-     *   结果：帮我分析日志
-     * </pre>
-     *
-     * <p>案例 2：
-     * <pre>
-     *   [关键事件]
-     *   - 工具执行失败
-     *   再试一次 ls /var/log
-     *
-     *   结果：再试一次 ls /var/log
-     * </pre>
-     *
-     * @param text 原始文本
-     * @return 剥离后缀后的文本
-     */
-    private String stripDynamicPrefix(String text) {
-        if (text.contains("\n---\n")) {
-            String[] parts = text.split("\\n---\\n", 2);
-            return parts.length == 2 ? parts[1].trim() : text;
-        }
-
-        boolean looksLikeInjectedPrefix = text.startsWith("[系统环境]")
-                || text.startsWith("[最近执行的命令]")
-                || text.startsWith("[关键事件]")
-                || text.startsWith("[当前任务]");
-        if (!looksLikeInjectedPrefix) {
-            return text;
-        }
-
-        int splitIndex = text.lastIndexOf('\n');
-        if (splitIndex < 0 || splitIndex >= text.length() - 1) {
-            return text;
-        }
-
-        String tail = text.substring(splitIndex + 1)
-                          .trim();
-        return tail.isEmpty() ? text : tail;
     }
 
     /**

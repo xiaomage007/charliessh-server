@@ -41,7 +41,7 @@ package com.charlie.ai.domain.agent.service.promote;
  * @since 2026/12/18
  */
 public final class PromptEnvelope {
-    
+
     public static final String USER_MESSAGE_START = "<charliessh-user-message>";
     public static final String USER_MESSAGE_END = "</charliessh-user-message>";
 
@@ -53,6 +53,124 @@ public final class PromptEnvelope {
     private PromptEnvelope() {
     }
 
+    /**
+     * 将稳定前缀、用户原文和动态后缀组装为一段结构化 Prompt。
+     *
+     * <p>调用示例：
+     * <pre>{@code
+     * String prompt = PromptEnvelope.compose(
+     *     "[当前任务] 排查 nginx 502\n[用户偏好] 回复用中文",
+     *     "帮我看下 nginx 为什么 502",
+     *     "[系统环境] Ubuntu 22.04\n[意图提示] 诊断(0.87)"
+     * );
+     * }</pre>
+     *
+     * <p>输出：
+     * <pre>{@code
+     * <charliessh-stable-context>
+     * [当前任务] 排查 nginx 502
+     * [用户偏好] 回复用中文
+     * </charliessh-stable-context>
+     *
+     * <charliessh-user-message>
+     * 帮我看下 nginx 为什么 502
+     * </charliessh-user-message>
+     *
+     * <charliessh-dynamic-context>
+     * [系统环境] Ubuntu 22.04
+     * [意图提示] 诊断(0.87)
+     * </charliessh-dynamic-context>
+     * }</pre>
+     *
+     * <p>当 stableContext 和 dynamicContext 均为 null / 空字符串时，直接返回 userMessage，不添加任何标签。
+     *
+     * @param stableContext  稳定前缀（TaskProvider、LongTermMemoryProvider 等输出），可为 null
+     * @param userMessage    用户原始消息，原样保留不 trim
+     * @param dynamicContext 动态后缀（TerminalStateProvider、ToolResultProvider、意图提示等输出），可为 null
+     * @return 组装后的完整 Prompt
+     */
+    public static String compose(String stableContext, String userMessage, String dynamicContext) {
+        String stable = normalize(stableContext);
+        String dynamic = normalize(dynamicContext);
+        if (stable.isEmpty() && dynamic.isEmpty()) {
+            return userMessage;
+        }
 
+        StringBuilder prompt = new StringBuilder();
+        if (!stable.isEmpty()) {
+            prompt.append(STABLE_START)
+                    .append('\n')
+                    .append(stable)
+                    .append('\n')
+                    .append(STABLE_END)
+                    .append("\n\n");
+        }
+        prompt.append(USER_MESSAGE_START)
+                .append('\n')
+                .append(userMessage)
+                .append('\n')
+                .append(USER_MESSAGE_END);
+        if (!dynamic.isEmpty()) {
+            prompt.append("\n\n")
+                    .append(DYNAMIC_START)
+                    .append('\n')
+                    .append(dynamic)
+                    .append('\n')
+                    .append(DYNAMIC_END);
+        }
+        return prompt.toString();
+    }
+
+    /**
+     * 从一段可能包含信封标签的 Prompt 中提取用户原文。
+     *
+     * <p>优先匹配 {@code <walissh-user-message>} 标签；如果未匹配到（例如历史数据是旧格式，
+     * 使用 {@code \n---\n} 做分隔），则回退到旧分隔符切割；如果两者都不存在，原样返回。
+     *
+     * <p>调用示例：
+     * <pre>{@code
+     * // 新格式：返回 "帮我看下 nginx 为什么 502"
+     * String user = PromptEnvelope.extractUserMessage(
+     *     "<walissh-stable-context>\n...\n</walissh-stable-context>\n\n"
+     *     + "<walissh-user-message>\n帮我看下 nginx 为什么 502\n</walissh-user-message>\n\n"
+     *     + "<walissh-dynamic-context>\n...\n</walissh-dynamic-context>");
+     *
+     * // 旧格式兼容：返回 "原始消息"
+     * String legacy = PromptEnvelope.extractUserMessage("原始消息\n---\n[动态上下文]");
+     *
+     * // 纯文本：原样返回
+     * String plain = PromptEnvelope.extractUserMessage("just a plain message");
+     * }</pre>
+     *
+     * <p>在 {@code CustomAdkSessionService} 持久化 Session 前调用此方法，确保写入历史的是
+     * 干净的用户原文而不是拼接后的 Prompt，避免下一轮读取历史时动态上下文重复累积。
+     *
+     * @param prompt 可能包含信封标签的完整 Prompt，也可以是纯用户消息或旧格式拼接消息
+     * @return 提取出的用户原文；如果输入为 null 或空白则原样返回
+     */
+    public static String extractUserMessage(String prompt) {
+        if (prompt == null || prompt.isBlank()) {
+            return prompt;
+        }
+
+        int startIndex = prompt.indexOf(USER_MESSAGE_START);
+        if (startIndex >= 0) {
+            int contentStart = startIndex + USER_MESSAGE_START.length();
+            int endIndex = prompt.lastIndexOf(USER_MESSAGE_END);
+            if (endIndex > contentStart) {
+                return prompt.substring(contentStart, endIndex)
+                        .trim();
+            }
+        }
+
+        if (prompt.contains("\n---\n")) {
+            return prompt.split("\\n---\\n", 2)[0].trim();
+        }
+        return prompt;
+    }
+
+    private static String normalize(String value) {
+        return value == null ? "" : value.strip();
+    }
 
 }
