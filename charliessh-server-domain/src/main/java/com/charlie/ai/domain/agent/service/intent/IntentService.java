@@ -277,6 +277,11 @@ public class IntentService implements IIntentService {
         llmClassifier.configure(openAiApi, modelName);
     }
 
+    @Override
+    public IntentResultVO getLastIntentResult(String sessionId) {
+        return contextTracker.getLastIntentResult(sessionId);
+    }
+
     /**
      * 工具结果是否暗示当前意图走偏（服务/文件/命令不存在类错误）。
      * 与 AiCallNode 的失败判定保持一致的特征词集合。
