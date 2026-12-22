@@ -1,11 +1,16 @@
 package com.charlie.ai.domain.agent.service.armory.matter.tools;
 
+import com.charlie.ai.domain.agent.service.event.AgentEventPublisher;
 import com.charlie.ai.domain.ssh.model.entity.DangerCheckResult;
 import com.charlie.ai.domain.ssh.model.entity.TerminalExecResult;
 import com.charlie.ai.domain.ssh.model.valobj.DangerRiskLevel;
 import com.charlie.ai.domain.ssh.service.ISshTerminalService;
 import com.charlie.ai.domain.ssh.service.security.DangerousCommandDetector;
+import com.google.adk.events.Event;
 import com.google.adk.tools.Annotations;
+import com.google.adk.tools.ToolContext;
+import com.google.genai.types.Content;
+import com.google.genai.types.Part;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -13,6 +18,7 @@ import org.springframework.stereotype.Service;
 import javax.annotation.Resource;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -155,9 +161,15 @@ public class SshExecuteAdkTool {
             "(?:exit code|exit status|exit with code|exited with code|return code|returned exit code)\\D{0,4}(\\d+)");
 
     /**
-     * 当前会话级终端会话ID（由 Controller 设置，优先级低于 ThreadLocal）
+     * 可选事件发布器；为空或工具在测试中直接构造时，SSH 命令仍可正常执行，只是不回流可视化事件。
      */
-    private static volatile String sessionTerminalSessionId;
+    @Resource
+    private AgentEventPublisher agentEventPublisher;
+
+    /**
+     * 当前线程对应的 Agent 名称，用于给 SSH 工具事件标注来源 Agent。
+     */
+    private static final InheritableThreadLocal<String> currentSourceAgent = new InheritableThreadLocal<>();
 
     /**
      * 写入当前线程的终端会话 ID。
@@ -167,7 +179,6 @@ public class SshExecuteAdkTool {
      */
     public static void setCurrentTerminalSession(String terminalSessionId) {
         currentTerminalSession.set(terminalSessionId);
-        sessionTerminalSessionId = terminalSessionId;
         log.info("[ThreadLocal] 设置终端会话: thread={}, terminalSession={}", Thread.currentThread()
                 .getName(), terminalSessionId);
     }
@@ -188,26 +199,89 @@ public class SshExecuteAdkTool {
      */
     public static void clearCurrentTerminalSession() {
         currentTerminalSession.remove();
-        sessionTerminalSessionId = null;
     }
 
-    public Map<String, Object> executeCommand(
-            @Annotations.Schema(name = "command", description = "要执行的 Shell 命令，如: ls -la, apt install docker.io, docker --version") String command) {
-        // 优先从 ThreadLocal 获取，支持异步线程继承
-        String terminalSessionId = getCurrentSession();
+    /**
+     * 设置当前线程的来源 Agent，SSH 工具发布事件时用它标识事件属于哪个子 Agent。
+     */
+    public static void setCurrentSourceAgent(String sourceAgent) {
+        currentSourceAgent.set(sourceAgent);
+    }
 
-        // ThreadLocal 为空时回退到会话级变量（线程池场景下 ThreadLocal 可能失效）
-        if (terminalSessionId == null || terminalSessionId.isEmpty()) {
-            terminalSessionId = sessionTerminalSessionId;
-            log.info("[executeCommand] ThreadLocal 为空，回退到会话级变量: terminalSessionId={}", terminalSessionId);
+    /**
+     * 清除当前线程的来源 Agent，防止线程池复用时把上一个子 Agent 的身份带入下一次调用。
+     */
+    public static void clearCurrentSourceAgent() {
+        currentSourceAgent.remove();
+    }
+
+    /**
+     * 在 SSH 终端执行命令。
+     * <p>
+     * 终端会话按“ThreadLocal → ToolContext 初始状态”的顺序解析；
+     * toolContext 由 ADK 注入，用于子 Runner 或线程切换后恢复 SSH 上下文。
+     * <p>
+     * 案例 1：成功执行
+     * <pre>
+     *   currentTerminalSession = "ssh-session-001"
+     *   command = "df -h"
+     *
+     *   返回：
+     *   {
+     *     "command": "df -h",
+     *     "output": "Filesystem      Size  Used Avail Use% Mounted on\n/dev/sda1        50G   20G   30G  40% /",
+     *     "success": true
+     *   }
+     * </pre>
+     * <p>
+     * 案例 2：命令不存在
+     * <pre>
+     *   command = "nonexistent-command"
+     *
+     *   返回：
+     *   {
+     *     "command": "nonexistent-command",
+     *     "output": "command not found: nonexistent-command",
+     *     "success": false,
+     *     "suggestion": "命令不存在。可能原因：命令拼写错误..."
+     *   }
+     * </pre>
+     * <p>
+     * 案例 3：危险命令被拦截
+     * <pre>
+     *   command = "rm -rf /"
+     *
+     *   返回：
+     *   {
+     *     "command": "rm -rf /",
+     *     "output": "⚠️ 危险命令被拦截: rm -rf /\n该命令可能导致系统损坏或数据丢失。",
+     *     "success": false
+     *   }
+     * </pre>
+     */
+    public Map<String, Object> executeCommand(
+            @Annotations.Schema(name = "command", description = "要执行的 Shell 命令，如: ls -la, apt install docker.io, " + "docker --version") String command,
+            @Annotations.Schema(name = "toolContext", optional = true) ToolContext toolContext) {
+
+        // 优先从 ThreadLocal 获取；缺失时再从 ADK Session 初始状态恢复。
+        String terminalSessionId = getCurrentSession();
+        if ((terminalSessionId == null || terminalSessionId.isEmpty()) && toolContext != null) {
+            terminalSessionId = toolContext.state()
+                    .get("terminalSessionId") instanceof String value ? value : null;
         }
 
         log.info("[executeCommand] thread={}, terminalSessionId={}, command={}", Thread.currentThread()
                 .getName(), terminalSessionId, command);
 
+        String toolInvocationId = "tool-" + UUID.randomUUID();
+        publishToolEvent(terminalSessionId, toolInvocationId, "call", command);
+
         if (terminalSessionId == null || terminalSessionId.isEmpty()) {
             log.warn("[executeCommand] 终端会话ID为空，无法执行命令");
-            return Map.of("success", false, "output", "未绑定 SSH 终端会话。请先打开 SSH 终端连接。", "command", command);
+            Map<String, Object> result = Map.of("success", false, "output",
+                    "未绑定 SSH 终端会话。请先打开 SSH 终端连接。", "command", command);
+            publishToolEvent(terminalSessionId, toolInvocationId, "response", result);
+            return result;
         }
 
         // ============================================================================
@@ -236,6 +310,7 @@ public class SshExecuteAdkTool {
                     "命令已被安全策略拦截，未在目标服务器执行。风险等级: " + (dangerCheck.getRiskLevel() != null ? dangerCheck.getRiskLevel()
                             .getDesc() : "未知") + "；风险分类: " + dangerCheck.getCategory() + "；命中规则: " + dangerCheck.getRuleId() + "；原因: " + dangerCheck.getReason());
             blockedResp.put("suggestion", dangerCheck.getSuggestion());
+            publishToolEvent(terminalSessionId, toolInvocationId, "response", blockedResp);
             return blockedResp;
         }
 
@@ -250,8 +325,10 @@ public class SshExecuteAdkTool {
         // 检查会话是否存在
         if (!sshTerminalService.sessionExists(terminalSessionId)) {
             log.warn("[executeCommand] 终端会话不存在: {}", terminalSessionId);
-            return Map.of("success", false, "output", "SSH 终端会话不存在或已关闭: " + terminalSessionId, "command",
-                    command);
+            Map<String, Object> result = Map.of("success", false, "output",
+                    "SSH 终端会话不存在或已关闭: " + terminalSessionId, "command", command);
+            publishToolEvent(terminalSessionId, toolInvocationId, "response", result);
+            return result;
         }
 
         try {
@@ -291,13 +368,48 @@ public class SshExecuteAdkTool {
             } else if (!success) {
                 resp.put("suggestion", analyzeError(rawOutput, command, result.getExitCode()));
             }
+            publishToolEvent(terminalSessionId, toolInvocationId, "response", resp);
 
             return resp;
 
+        } catch (IllegalStateException e) {
+            // SSH 终端连接断开，给出明确的重连提示让 AI 引导用户重新连接
+            log.warn("SSH 终端连接断开: session={}, command={}, reason={}", terminalSessionId, command, e.getMessage());
+            Map<String, Object> result = Map.of("success", false, "output",
+                    "SSH 终端连接已断开: " + e.getMessage() + "。请提示用户在终端面板重新连接 SSH，然后重新打开终端会话后再执行命令。",
+                    "command", command);
+            publishToolEvent(terminalSessionId, toolInvocationId, "response", result);
+            return result;
         } catch (Exception e) {
             log.error("SSH 命令执行异常: session={}, command={}", terminalSessionId, command, e);
-            return Map.of("success", false, "output", "命令执行异常: " + e.getMessage(), "command", command);
+            Map<String, Object> result = Map.of("success", false, "output", "命令执行异常: " + e.getMessage(),
+                    "command", command);
+            publishToolEvent(terminalSessionId, toolInvocationId, "response", result);
+            return result;
         }
+    }
+
+    /**
+     * 发布 SSH 工具的合成调用/响应事件。
+     * <p>
+     * SSH 工具的执行结果不一定会作为父 Runner 的原始 functionResponse 返回，
+     * 因此这里构造标准 ADK Event，并按终端会话投递给当前 SSE 监听器。
+     */
+    private void publishToolEvent(String terminalSessionId, String toolInvocationId, String phase, Object payload) {
+        if (terminalSessionId == null || terminalSessionId.isBlank()) {
+            return;
+        }
+        String author = currentSourceAgent.get();
+        Content content = "call".equals(phase) ? Content.fromParts(
+                Part.fromFunctionCall("executeCommand", Map.of("command", payload))) : Content.fromParts(
+                Part.fromFunctionResponse("executeCommand", (Map<String, Object>) payload));
+        Event event = Event.builder()
+                .id(Event.generateEventId())
+                .invocationId(toolInvocationId)
+                .author(author != null && !author.isBlank() ? author : "executeCommand")
+                .content(content)
+                .build();
+        agentEventPublisher.publishToTerminal(terminalSessionId, event, true);
     }
 
     /**
